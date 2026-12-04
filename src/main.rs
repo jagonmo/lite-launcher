@@ -184,7 +184,9 @@ fn handle(
         Event::ControllerButtonDown { button, which, .. } => {
             used(app, mouse, pad_kind(pads, which), false);
             match button {
-                Button::A => app.launch_focused(),
+                Button::A => app.confirm(),
+                Button::B => app.back(false),
+                Button::Start | Button::Back => app.toggle_settings(),
                 Button::Y => app.rescan(),
                 b => {
                     if let Some(d) = button_dir(b) {
@@ -208,8 +210,14 @@ fn handle(
             }
             update_stick(app, inp);
         }
-        Event::MouseMotion { xrel, yrel, .. } if xrel.abs() + yrel.abs() > 2 => {
-            used(app, mouse, InputKind::Keyboard, true);
+        Event::MouseMotion {
+            x, y, xrel, yrel, ..
+        } => {
+            // Un movimiento mínimo no cuenta (temblores del panel táctil, etc.).
+            if xrel.abs() + yrel.abs() > 2 || app.input == InputKind::Keyboard {
+                used(app, mouse, InputKind::Keyboard, true);
+                app.hover(x, y);
+            }
         }
         Event::MouseButtonDown {
             mouse_btn: MouseButton::Left,
@@ -233,11 +241,11 @@ fn handle(
             if let Some(d) = key_dir(k) {
                 press(app, inp, d)
             } else if k == Keycode::Return {
-                app.launch_focused()
+                app.confirm()
             } else if k == Keycode::F5 {
                 app.rescan()
-            } else if k == Keycode::Escape {
-                return false; // útil al desarrollar
+            } else if k == Keycode::Escape || k == Keycode::Backspace {
+                app.back(k == Keycode::Escape); // Esc en Inicio abre Ajustes
             }
         }
         Event::KeyUp {
@@ -568,6 +576,20 @@ fn main() {
         if has("--status") {
             app.set_status(i18n::fill(app.s.launching, "Portal 2"));
         }
+        // --settings <sección>[:<opción>]  (p. ej. 0:1 = Apariencia, tono personalizado)
+        if let Some(spec) = arg_after(&args, "--settings") {
+            app.toggle_settings();
+            let mut it = spec.split(':').map(|v| v.parse::<usize>().unwrap_or(0));
+            for _ in 0..it.next().unwrap_or(0) {
+                app.step(Dir::Down);
+            }
+            if let Some(i) = it.next() {
+                app.step(Dir::Right);
+                for _ in 0..i {
+                    app.step(Dir::Down);
+                }
+            }
+        }
         app.set_input(match arg_after(&args, "--input").map(String::as_str) {
             Some("ps") => InputKind::PlayStation,
             Some("nintendo") => InputKind::Nintendo,
@@ -575,6 +597,12 @@ fn main() {
             Some("keyboard") => InputKind::Keyboard,
             _ => InputKind::Xbox,
         });
+        // --hover x:y  simula el puntero del ratón en esa posición.
+        if let Some((hx, hy)) = arg_after(&args, "--hover").and_then(|v| v.split_once(':')) {
+            app.render();
+            app.set_input(InputKind::Keyboard);
+            app.hover(hx.parse().unwrap_or(0), hy.parse().unwrap_or(0));
+        }
         // Esperar a que cargue el arte y a que terminen los desplazamientos.
         let start = Instant::now();
         for _ in 0..240 {

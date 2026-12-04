@@ -18,6 +18,21 @@ pub struct Strings {
     pub failed: &'static str,
     pub added: &'static str,
     pub add_failed: &'static str,
+    pub settings: &'static str,
+    pub appearance: &'static str,
+    pub language: &'static str,
+    pub about: &'static str,
+    pub accent: &'static str,
+    pub custom_hue: &'static str,
+    pub boot_anim: &'static str,
+    pub boot_sound: &'static str,
+    pub clock: &'static str,
+    pub lang_auto: &'static str,
+    pub back: &'static str,
+    pub change: &'static str,
+    pub version: &'static str,
+    pub config_folder: &'static str,
+    pub about_text: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -32,6 +47,21 @@ const EN: Strings = Strings {
     failed: "Couldn't launch {}",
     added: "Added {}",
     add_failed: "Couldn't add {}",
+    settings: "Settings",
+    appearance: "Appearance",
+    language: "Language",
+    about: "About",
+    accent: "Accent color",
+    custom_hue: "Custom hue",
+    boot_anim: "Startup animation",
+    boot_sound: "Startup sound",
+    clock: "Clock format",
+    lang_auto: "Automatic (system language)",
+    back: "Back",
+    change: "Change",
+    version: "Version",
+    config_folder: "Configuration folder",
+    about_text: "Lightweight full-screen launcher for playing with a controller.",
 };
 
 const ES: Strings = Strings {
@@ -46,6 +76,21 @@ const ES: Strings = Strings {
     failed: "No se pudo iniciar {}",
     added: "Agregado: {}",
     add_failed: "No se pudo agregar {}",
+    settings: "Ajustes",
+    appearance: "Apariencia",
+    language: "Idioma",
+    about: "Acerca de",
+    accent: "Color de acento",
+    custom_hue: "Tono personalizado",
+    boot_anim: "Animación de inicio",
+    boot_sound: "Sonido de inicio",
+    clock: "Formato de hora",
+    lang_auto: "Automático (idioma del sistema)",
+    back: "Volver",
+    change: "Cambiar",
+    version: "Versión",
+    config_folder: "Carpeta de configuración",
+    about_text: "Launcher ligero a pantalla completa para jugar con control.",
 };
 
 /// "es-MX", "es_ES.UTF-8", "es" -> Es; cualquier otro -> En.
@@ -60,6 +105,16 @@ pub fn detect() -> Lang {
     // LITELAUNCHER_LANG permite forzarlo (útil para probar).
     let forced = std::env::var("LITELAUNCHER_LANG").ok();
     from_locale(forced.as_deref().or(sys_locale::get_locale().as_deref()))
+}
+
+/// Idioma final según la preferencia guardada en Ajustes.
+pub fn resolve(pref: crate::settings::LangPref) -> Lang {
+    use crate::settings::LangPref;
+    match pref {
+        LangPref::Auto => detect(),
+        LangPref::Es => Lang::Es,
+        LangPref::En => Lang::En,
+    }
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {

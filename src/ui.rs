@@ -26,6 +26,8 @@ use std::f32::consts::PI;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
+mod settings_view;
+
 pub type Rgb = (u8, u8, u8);
 const BG: Rgb = (10, 12, 18);
 const WHITE: Rgb = (240, 243, 250);
@@ -259,6 +261,26 @@ impl Lay {
 enum Btn {
     Confirm,
     Refresh,
+    Back,
+    Menu,
+}
+
+/// Pantalla visible.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Screen {
+    Home,
+    Settings,
+}
+
+/// Zona que se puede señalar o pulsar con el ratón.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Hit {
+    Card(Focus),
+    Gear,
+    Section(usize),
+    Item(usize),
+    Swatch(usize),
+    Hue,
 }
 
 pub struct Icons {
@@ -271,6 +293,8 @@ pub struct Icons {
     bt_off: Tex,
     ps_cross: Tex,
     ps_triangle: Tex,
+    ps_circle: Tex,
+    gear: Tex,
 }
 
 pub struct App {
@@ -326,7 +350,14 @@ pub struct App {
     /// Dispositivo usado por última vez (define los botones que se muestran).
     pub input: InputKind,
     /// Zonas clicables del último cuadro (x, y, w, h).
-    hits: Vec<(Focus, (f32, f32, f32, f32))>,
+    hits: Vec<(Hit, (f32, f32, f32, f32))>,
+    /// Elemento bajo el puntero (solo para iluminar el engrane).
+    hover: Option<Hit>,
+    pub screen: Screen,
+    /// Ajustes: sección elegida y opción enfocada (`None` = la lista de secciones).
+    set_sec: usize,
+    set_item: Option<usize>,
+    set_since: Instant,
 }
 
 impl App {
@@ -356,6 +387,8 @@ impl App {
             bt_off: up(include_bytes!("../assets/bt_off.png")),
             ps_cross: up(include_bytes!("../assets/ps_cross.png")),
             ps_triangle: up(include_bytes!("../assets/ps_triangle.png")),
+            ps_circle: up(include_bytes!("../assets/ps_circle.png")),
+            gear: up(include_bytes!("../assets/gear.png")),
         };
         let clock = status::clock(settings.clock_24h);
         Self {
@@ -402,6 +435,11 @@ impl App {
             last_frame: Instant::now(),
             input: InputKind::Keyboard,
             hits: Vec::new(),
+            hover: None,
+            screen: Screen::Home,
+            set_sec: 0,
+            set_item: None,
+            set_since: Instant::now(),
         }
     }
 
@@ -525,7 +563,7 @@ impl App {
             .unwrap_or(0)
     }
 
-    pub fn step(&mut self, d: Dir) {
+    fn home_step(&mut self, d: Dir) {
         let Some(f) = self.focus else { return };
         let l = self.lay();
         let sides = self.sides();
@@ -605,29 +643,100 @@ impl App {
         }
     }
 
-    /// Clic con el ratón en coordenadas de ventana: enfoca la tarjeta; si ya estaba
-    /// enfocada, la abre.
-    pub fn click(&mut self, wx: i32, wy: i32) {
+    fn to_px(&self, wx: i32, wy: i32) -> (f32, f32) {
         let (ww, wh) = self.canvas.window().size();
         let (ow, oh) = self.size;
-        let (x, y) = (
+        (
             wx as f32 * ow as f32 / ww.max(1) as f32,
             wy as f32 * oh as f32 / wh.max(1) as f32,
-        );
-        let hit = self
-            .hits
+        )
+    }
+
+    fn hit_at(&self, wx: i32, wy: i32) -> Option<(Hit, (f32, f32, f32, f32))> {
+        let (x, y) = self.to_px(wx, wy);
+        self.hits
             .iter()
             .rev()
-            .find(|(_, (hx, hy, hw, hh))| x >= *hx && x <= hx + hw && y >= *hy && y <= hy + hh);
-        if let Some(&(f, _)) = hit {
-            if self.focus == Some(f) {
-                self.launch_focused();
-            } else {
+            .find(|(_, (hx, hy, hw, hh))| x >= *hx && x <= hx + hw && y >= *hy && y <= hy + hh)
+            .copied()
+    }
+
+    /// Puntero encima: ilumina lo que hay debajo como si se hubiera elegido con las flechas
+    /// (sin desplazar la pantalla, para que nada "salte" bajo el ratón).
+    pub fn hover(&mut self, wx: i32, wy: i32) {
+        let hit = self.hit_at(wx, wy).map(|(h, _)| h);
+        if hit != self.hover {
+            self.hover = hit;
+            self.dirty = true;
+        }
+        match hit {
+            Some(Hit::Card(f)) if self.screen == Screen::Home && self.focus != Some(f) => {
                 self.focus = Some(f);
-                let l = self.lay();
-                self.follow_focus(&l);
                 self.dirty = true;
             }
+            Some(h) if self.screen == Screen::Settings => self.settings_hover(h),
+            _ => {}
+        }
+    }
+
+    /// Clic: enfoca; si ya estaba enfocado, lo activa (abre el juego, cambia la opción…).
+    pub fn click(&mut self, wx: i32, wy: i32) {
+        let Some((hit, r)) = self.hit_at(wx, wy) else {
+            return;
+        };
+        match (self.screen, hit) {
+            (_, Hit::Gear) => self.toggle_settings(),
+            (Screen::Home, Hit::Card(f)) => {
+                if self.focus == Some(f) {
+                    self.launch_focused();
+                } else {
+                    self.focus = Some(f);
+                    let l = self.lay();
+                    self.follow_focus(&l);
+                    self.dirty = true;
+                }
+            }
+            (Screen::Settings, h) => {
+                let (x, _) = self.to_px(wx, wy);
+                self.settings_click(h, (x - r.0) / r.2.max(1.0));
+            }
+            _ => {}
+        }
+    }
+
+    pub fn toggle_settings(&mut self) {
+        self.screen = match self.screen {
+            Screen::Home => {
+                self.set_item = None;
+                Screen::Settings
+            }
+            Screen::Settings => Screen::Home,
+        };
+        self.set_since = Instant::now();
+        self.dirty = true;
+    }
+
+    /// Botón A / Enter.
+    pub fn confirm(&mut self) {
+        match self.screen {
+            Screen::Home => self.launch_focused(),
+            Screen::Settings => self.settings_confirm(),
+        }
+    }
+
+    /// Botón B / Esc: retrocede; en Inicio, Esc abre Ajustes.
+    pub fn back(&mut self, from_keyboard: bool) {
+        match self.screen {
+            Screen::Settings => self.settings_back(),
+            Screen::Home if from_keyboard => self.toggle_settings(),
+            Screen::Home => {}
+        }
+    }
+
+    pub fn step(&mut self, d: Dir) {
+        match self.screen {
+            Screen::Home => self.home_step(d),
+            Screen::Settings => self.settings_step(d),
         }
     }
 
@@ -789,10 +898,15 @@ impl App {
         match (self.input, b) {
             (InputKind::Keyboard, Btn::Confirm) => "Enter",
             (InputKind::Keyboard, Btn::Refresh) => "F5",
+            (InputKind::Keyboard, Btn::Back | Btn::Menu) => "Esc",
             (InputKind::Nintendo, Btn::Confirm) => "B",
             (InputKind::Nintendo, Btn::Refresh) => "X",
+            (InputKind::Nintendo, Btn::Back) => "A",
+            (InputKind::Nintendo, Btn::Menu) => "+",
             (_, Btn::Confirm) => "A",
             (_, Btn::Refresh) => "Y",
+            (_, Btn::Back) => "B",
+            (_, Btn::Menu) => "",
         }
     }
 
@@ -834,10 +948,20 @@ impl App {
         }
         let ck = self.shape(format!("circle:{d:.0}"), || gfx::circle(d as u32));
         self.draw_shape(&ck, x, y, d, d, a, bg);
+        // Botón de menú (≡) en Xbox, PlayStation y otros: tres líneas.
+        if b == Btn::Menu && self.input != InputKind::Nintendo {
+            let (lw, lh) = (d * 0.44, (d * 0.07).max(1.5));
+            for k in 0..3 {
+                let ly = y + d * 0.32 + k as f32 * d * 0.16;
+                fill(&mut self.canvas, x + (d - lw) / 2.0, ly, lw, lh, neutral, a);
+            }
+            return w;
+        }
         if self.input == InputKind::PlayStation {
             let (icon, col) = match b {
                 Btn::Confirm => (&mut self.icons.ps_cross, (110, 160, 235)),
                 Btn::Refresh => (&mut self.icons.ps_triangle, (60, 200, 160)),
+                Btn::Back | Btn::Menu => (&mut self.icons.ps_circle, (235, 100, 100)),
             };
             let i = d * 0.13;
             blit(
@@ -855,6 +979,7 @@ impl App {
         let col = match (self.input, b) {
             (InputKind::Xbox, Btn::Confirm) => (107, 196, 72),
             (InputKind::Xbox, Btn::Refresh) => (240, 196, 40),
+            (InputKind::Xbox, Btn::Back) => (232, 84, 72),
             _ => neutral,
         };
         let label = self.glyph_label(b);
@@ -1059,7 +1184,9 @@ impl App {
                 a,
             );
         } else {
-            self.draw_home(&l, ui_t);
+            if self.screen == Screen::Home {
+                self.draw_home(&l, ui_t);
+            }
         }
 
         // 3) Degradado inferior para que se lean los botones.
@@ -1085,8 +1212,12 @@ impl App {
             self.draw_shape(&tk, 0.0, 0.0, l.w, th, cover_a, tint);
         }
 
-        // 4) Barra superior, botones y aviso.
-        self.draw_topbar(&l, ui_t);
+        // 4) Barra superior, botones y aviso (o la pantalla de Ajustes encima).
+        if self.screen == Screen::Settings {
+            self.draw_settings(&l);
+        } else {
+            self.draw_topbar(&l, ui_t);
+        }
         self.draw_footer(&l, ui_t);
 
         // 5) Pluma de arranque encima de todo.
@@ -1201,7 +1332,7 @@ impl App {
                 WHITE,
                 p,
             );
-            self.hits.push((Focus::Feature, (x, y, w, h)));
+            self.hits.push((Hit::Card(Focus::Feature), (x, y, w, h)));
         }
 
         // Recientes a la derecha.
@@ -1213,7 +1344,7 @@ impl App {
             let y = l.side_y(k) - ps;
             let sel = self.focus == Some(Focus::Side(k));
             self.card(Kind::Side, gi, x, y, w, h, 18.0 * sc, sel, p);
-            self.hits.push((Focus::Side(k), (x, y, w, h)));
+            self.hits.push((Hit::Card(Focus::Side(k)), (x, y, w, h)));
             let g = self.games[gi].clone();
             if g.last_played > 0 {
                 let when = i18n::ago(lang, now_s - g.last_played);
@@ -1267,7 +1398,8 @@ impl App {
                 if x > l.w || x + l.cw < 0.0 {
                     continue;
                 }
-                self.hits.push((Focus::Row(r, c), (x, cy, l.cw, l.ch)));
+                self.hits
+                    .push((Hit::Card(Focus::Row(r, c)), (x, cy, l.cw, l.ch)));
                 if self.focus == Some(Focus::Row(r, c)) {
                     sel_draw = Some((c, gi, x));
                     continue; // se dibuja al final, encima
@@ -1397,6 +1529,18 @@ impl App {
         let (tw, th) = self.text_size(&clock, 28.0 * sc, false);
         x -= tw + 22.0 * sc;
         self.draw_text(&clock, 28.0 * sc, false, None, x, cy - th / 2.0, WHITE, p);
+        // Engrane de Ajustes (clic con el ratón; con control: botón Menú).
+        let gs = 36.0 * sc;
+        x -= gs + 26.0 * sc;
+        let lit = self.hover == Some(Hit::Gear);
+        let col = if lit { self.settings.accent } else { SOFT };
+        let gear = &mut self.icons.gear;
+        blit(&mut self.canvas, gear, x, cy - gs / 2.0, gs, gs, p, col);
+        let pad = 12.0 * sc;
+        self.hits.push((
+            Hit::Gear,
+            (x - pad, cy - gs / 2.0 - pad, gs + 2.0 * pad, gs + 2.0 * pad),
+        ));
     }
 
     fn draw_footer(&mut self, l: &Lay, ui_t: f32) {
@@ -1406,7 +1550,15 @@ impl App {
         let s = self.s;
         let mut x = l.w - l.m;
         let d = 38.0 * sc;
-        for (btn, label) in [(Btn::Confirm, s.play), (Btn::Refresh, s.refresh)] {
+        let items: Vec<(Btn, &str)> = match self.screen {
+            Screen::Home => vec![
+                (Btn::Confirm, s.play),
+                (Btn::Refresh, s.refresh),
+                (Btn::Menu, s.settings),
+            ],
+            Screen::Settings => vec![(Btn::Confirm, s.change), (Btn::Back, s.back)],
+        };
+        for (btn, label) in items {
             let (tw, th) = self.text_size(label, 26.0 * sc, false);
             x -= tw;
             self.draw_text(label, 26.0 * sc, false, None, x, y + (d - th) / 2.0, DIM, p);
