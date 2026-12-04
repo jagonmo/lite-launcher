@@ -134,6 +134,9 @@ processes mean it is running. Knowing whether they are running requires listing 
 (`tasklist` / `/proc`), so it happens on a thread (`App::refresh_stores`) with delayed retries.
 On Windows the icon is extracted from the installed executable.
 
+In SteamOS Game Mode (`platform::game_mode()`) Linux shows no stores: Steam is the session's
+shell, Big Picture does not apply and `steam://exit` would end the whole session.
+
 ## Art (`art.rs`, `gfx.rs`)
 
 `App::art()` requests an image with a `"{Kind:?}:{id}:{w}x{h}"` key. If it is neither cached nor
@@ -191,3 +194,16 @@ OS-dependent code lives in `platform.rs` and in functions with `#[cfg(windows)]`
 `#[cfg(not(windows))]` in `stores.rs`, `status.rs` and `library/`. Each function on one side has
 a twin on the other with the same signature. Those used by only one OS carry
 `#[cfg_attr(not(windows), allow(dead_code))]` so the Linux build does not warn.
+
+## SteamOS and Game Mode
+
+In Game Mode the screen is managed by gamescope and only shows what Steam launches, so
+LiteLauncher is installed as a non-Steam game (no Decky plugin: a process started from a plugin
+would not be visible). `platform::game_mode()` recognizes any gamescope session (SteamOS,
+Bazzite, ChimeraOS) by `XDG_CURRENT_DESKTOP=gamescope` or `GAMESCOPE_WAYLAND_DISPLAY`;
+`LITELAUNCHER_GAMEMODE=1` / `0` forces it. The logic lives in `game_mode_from`, which takes the
+variable reader so it can be tested.
+
+There Steam is the session: nothing may close or restart it. Anything that depends on Game Mode
+checks `game_mode()` (today only `stores::detect`). Still to be tested on a Deck: how Steam games
+launched from the LiteLauncher shortcut behave, and SDL focus events under gamescope.

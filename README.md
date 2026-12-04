@@ -77,7 +77,8 @@ app on Windows; Steam on Linux). Move up from "Continue playing" to reach them:
 - **X / X key / right click:** closes it. A dot under the icon means the store is running.
 - When you come back to LiteLauncher the library refreshes on its own, so whatever you downloaded shows up.
 
-The icons are taken from the stores installed on your machine.
+The icons are taken from the stores installed on your machine. They don't show up in SteamOS
+Game Mode (see [Using it on SteamOS](#using-it-on-steamos-steam-deck-game-mode)).
 
 ## Settings
 
@@ -189,13 +190,44 @@ Useful options while developing:
 Environment variables: `LITELAUNCHER_TRACE=1` prints why each frame is redrawn;
 `LITELAUNCHER_LANG` (e.g. `en-US`, `es-MX`) forces the language;
 `LITELAUNCHER_FONT` / `LITELAUNCHER_FONT_BOLD` choose the font; `LITELAUNCHER_CONFIG`
-uses another `games.json`.
+uses another `games.json`; `LITELAUNCHER_GAMEMODE=1` (or `0`) forces SteamOS Game Mode behavior.
 
 ## Using it as the Xbox mode home app
 
 1. Install [AnyFSE](https://codeberg.org/ashpynov/AnyFSE).
 2. Open AnyFSE from the Start menu → right click → **Configure** → *custom executable* → `LiteLauncher.exe`.
 3. In **Settings → Gaming → Full screen experience**, choose AnyFSE as the home app.
+
+## Using it on SteamOS (Steam Deck, Game Mode)
+
+In Game Mode the screen belongs to Steam: only what Steam launches is shown. That's why
+LiteLauncher is added to Steam as a non-Steam game and opened from the library.
+
+1. Switch to **Desktop Mode**.
+2. Download `LiteLauncher-linux-x64.tar.gz` from the latest
+   [Release](https://github.com/jagonmo/lite-launcher/releases) and extract it to a fixed folder,
+   for example `~/Applications/LiteLauncher/`. Make sure it is executable
+   (`chmod +x ~/Applications/LiteLauncher/litelauncher`).
+3. Open Steam → **Games → Add a Non-Steam Game to My Library** → **Browse** → pick
+   `litelauncher` → **Add Selected Programs**.
+4. Optional: in the shortcut's properties rename it to "LiteLauncher" and give it artwork
+   (the icons are in the repository's `assets` folder).
+5. Go back to **Game Mode** and open it from the library (*Non-Steam* collection).
+
+No launch options are needed: it already opens full screen. If a game is missing,
+`litelauncher --list` in Desktop Mode shows what it detects.
+
+What's different in Game Mode (detected from the gamescope session):
+
+- **No store icons.** Steam already is the home screen, and closing it would end the session.
+- Steam counts everything you open from LiteLauncher as time played in "LiteLauncher".
+- To leave LiteLauncher use the Steam button → **Exit game**.
+
+Still to be tested on a Steam Deck (let us know how it goes by opening an issue):
+
+- Launching Steam games from LiteLauncher and coming back to it when they close.
+- The library refreshing when you come back from a game.
+- Games and apps from `games.json` (for example `flatpak run …` or Heroic).
 
 ## Structure
 

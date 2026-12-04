@@ -61,6 +61,8 @@ cargo test --release     # the same thing CI runs on Windows and Linux
 - If a test writes files, it does so under `std::env::temp_dir()` with the PID in the name and
   removes the folder at the end (see `library/custom.rs`).
 - The Linux build does not see `#[cfg(windows)]` code: a change there is only compiled in CI.
+- To see SteamOS Game Mode behavior without a Deck:
+  `LITELAUNCHER_GAMEMODE=1 cargo run --release -- --windowed` (no store icons).
 
 Before pushing a change it is also worth running:
 

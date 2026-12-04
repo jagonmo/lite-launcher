@@ -33,13 +33,21 @@ Other screenshot flags: `--no-boot`, `--status`, `--settings <sec>[:<item>]`,
 Env vars: `LITELAUNCHER_TRACE=1` (why each frame redraws), `LITELAUNCHER_LANG=en-US|es-MX`,
 `LITELAUNCHER_CONFIG=<games.json>` (isolates config — use a temp path when testing so you
 don't touch the user's real `games.json`/`settings.json`/`state.json`),
-`LITELAUNCHER_FONT` / `LITELAUNCHER_FONT_BOLD`.
+`LITELAUNCHER_FONT` / `LITELAUNCHER_FONT_BOLD`, `LITELAUNCHER_GAMEMODE=1|0` (force SteamOS
+Game Mode behavior on or off).
 
 ### Platform notes
 
 - **Windows**: SDL2 is compiled in (`bundled` + `static-link`); needs MSVC Build Tools + CMake.
   `.cargo/config.toml` sets `CMAKE_POLICY_VERSION_MINIMUM=3.5` for CMake 4.
 - **Linux**: system SDL2 (`libsdl2-dev`). CI builds on `ubuntu-22.04` on purpose (old glibc).
+- **SteamOS Game Mode**: LiteLauncher runs as a non-Steam game shortcut (no Decky plugin), since
+  gamescope only shows what Steam launches. `platform::game_mode()` detects any gamescope session
+  (`XDG_CURRENT_DESKTOP=gamescope` or `GAMESCOPE_WAYLAND_DISPLAY`); there Steam *is* the session,
+  so never quit or restart it (`steam://exit`, `steam -shutdown`, killing `steam`) and don't
+  open Big Picture. Store icons are hidden in Game Mode for that reason. Still untested on a
+  Deck: launching Steam games from inside the shortcut, returning to LiteLauncher, and SDL
+  focus events under gamescope (see README "Using it on SteamOS").
 - **macOS** is not a target, but the non-Windows code path compiles with Homebrew SDL2
   (`brew install sdl2`; may need `LIBRARY_PATH=$(brew --prefix)/lib`). Steam/Epic scanning,
   Wi-Fi/Bluetooth status and fonts are Linux-oriented there, so use `--demo` and
