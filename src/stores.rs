@@ -45,6 +45,15 @@ impl Store {
     }
 }
 
+/// A store that is just a program: id, name, candidate paths, processes.
+#[cfg(windows)]
+type SimpleStore = (
+    &'static str,
+    &'static str,
+    Vec<Option<PathBuf>>,
+    &'static [&'static str],
+);
+
 /// Stores installed on this machine.
 #[cfg(windows)]
 pub fn detect() -> Vec<Store> {
@@ -99,17 +108,11 @@ pub fn detect() -> Vec<Store> {
             procs: &["XboxPcApp.exe"],
         });
     }
-    // Stores that are just a program: (id, name, candidate paths, processes).
     let pf86 = env("ProgramFiles(x86)");
     let pf = env("ProgramFiles");
     let local = env("LOCALAPPDATA");
     let under = |base: &Option<PathBuf>, rel: &str| base.as_ref().map(|b| b.join(rel));
-    let simple: [(
-        &'static str,
-        &'static str,
-        Vec<Option<PathBuf>>,
-        &'static [&'static str],
-    ); 4] = [
+    let simple: [SimpleStore; 4] = [
         (
             "gog",
             "GOG Galaxy",
