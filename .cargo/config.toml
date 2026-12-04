@@ -1,0 +1,4 @@
+# El SDL2 que compila sdl2-sys (feature "bundled", solo Windows) declara un
+# cmake_minimum_required antiguo que CMake 4 ya no acepta sin esta política.
+[env]
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"

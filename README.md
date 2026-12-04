@@ -42,9 +42,52 @@ En Linux usa el SDL2 del sistema (`libsdl2-2.0-0` en Debian/Ubuntu; SteamOS ya l
 |------------|---------|-------|------------|
 | Steam      | registro `HKCU\Software\Valve\Steam` → `libraryfolders.vdf` → `appmanifest_*.acf` | `~/.local/share/Steam`, `~/.steam/steam`, Flatpak | `steam://rungameid/<appid>` |
 | Epic       | `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item` | pendiente (vía Heroic) | `com.epicgames.launcher://…?action=launch&silent=true` |
+| Manual     | `games.json` | `games.json` | el ejecutable o comando indicado |
 
 Se ignoran redistributables, Proton y los runtimes de Steam para Linux, DLC de Epic e
 instalaciones incompletas.
+
+## Agregar juegos o apps a mano (Moonlight, Cartridges, .exe sueltos…)
+
+Hay tres formas, y las tres escriben en el mismo archivo `games.json`:
+
+1. **Arrastrar y soltar** un `.exe`, acceso directo (`.lnk`) o AppImage sobre la ventana de LiteLauncher.
+2. **Línea de comandos:** `LiteLauncher.exe --add "D:\Juegos\MiJuego\juego.exe" --name "Mi juego"`
+3. **Editar `games.json`** a mano (para argumentos, carpeta de trabajo o comandos como `flatpak`).
+
+Dónde está `games.json` (`--config` muestra la ruta exacta):
+
+| Sistema | Ruta |
+|---------|------|
+| Windows | `%APPDATA%\LiteLauncher\games.json` |
+| Linux   | `~/.config/litelauncher/games.json` |
+| Portátil | si existe un `games.json` junto al ejecutable, se usa ese |
+
+Formato (ver también `games.example.json`):
+
+```json
+{
+  "games": [
+    { "name": "Moonlight", "path": "C:\\Program Files\\Moonlight Game Streaming\\Moonlight.exe", "platform": "App" },
+    { "name": "Mi juego", "path": "D:\\Juegos\\MiJuego\\juego.exe", "args": ["-windowed", "-nointro"] },
+    { "name": "Emulador", "path": "D:\\Emus\\emu.lnk" },
+    { "name": "Cartridges", "path": "flatpak", "args": ["run", "page.kramo.Cartridges"], "platform": "App" },
+    { "name": "Moonlight (Linux)", "path": "flatpak", "args": ["run", "com.moonlight_stream.Moonlight"], "platform": "App" }
+  ]
+}
+```
+
+| Campo | Obligatorio | Qué es |
+|-------|-------------|--------|
+| `path` | sí | Ejecutable, acceso directo, comando del PATH o URI (`algo://…`) |
+| `name` | no | Nombre a mostrar (por defecto, el del archivo) |
+| `args` | no | Lista de argumentos (`["-a", "con espacios"]`) |
+| `workdir` | no | Carpeta de trabajo (por defecto, la del ejecutable) |
+| `platform` | no | Etiqueta en la tarjeta (por defecto `PC`) |
+
+En Windows, los accesos directos (`.lnk`, `.url`), los `.bat` y los programas que piden
+administrador se abren a través del shell, así que aparece el aviso normal de UAC.
+Los cambios al archivo se ven al volver al launcher, o presionando **Y**.
 
 ## Compilar localmente
 
@@ -62,12 +105,16 @@ Opciones útiles al desarrollar:
 | Opción | Qué hace |
 |--------|----------|
 | `--windowed` | Ventana de 1280×720 en vez de pantalla completa |
-| `--list` | Imprime los juegos detectados y sale |
+| `--list` | Imprime los juegos detectados y sale (en Windows: `LiteLauncher.exe --list > juegos.txt`) |
+| `--add <ruta> [--name <nombre>]` | Agrega un juego/app a `games.json` |
+| `--launch "<nombre>"` | Abre un juego por nombre y sale (útil para accesos directos) |
+| `--config` | Muestra dónde está `games.json` |
 | `--demo` | Usa una biblioteca de ejemplo |
 | `--screenshot archivo.bmp` | Dibuja un cuadro, lo guarda y sale (con `--select N`, `--status`) |
 
 Variables de entorno: `LITELAUNCHER_LANG` (p. ej. `en-US`, `es-MX`) fuerza el idioma;
-`LITELAUNCHER_FONT` / `LITELAUNCHER_FONT_BOLD` eligen la fuente.
+`LITELAUNCHER_FONT` / `LITELAUNCHER_FONT_BOLD` eligen la fuente; `LITELAUNCHER_CONFIG`
+usa otro `games.json`.
 
 ## Usarlo como home app del modo Xbox
 
@@ -88,6 +135,7 @@ src/
     vdf.rs         lector del formato VDF/ACF de Valve
     steam.rs       Steam
     epic.rs        Epic Games
+    custom.rs      juegos/apps agregados a mano (games.json)
 ```
 
 ## Próximos pasos

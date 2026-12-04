@@ -1,0 +1,30 @@
+{
+  "games": [
+    {
+      "name": "Moonlight",
+      "path": "C:\\Program Files\\Moonlight Game Streaming\\Moonlight.exe",
+      "platform": "App"
+    },
+    {
+      "name": "Mi juego",
+      "path": "D:\\Juegos\\MiJuego\\juego.exe",
+      "args": ["-windowed", "-nointro"]
+    },
+    {
+      "name": "Emulador",
+      "path": "D:\\Emus\\emu.lnk"
+    },
+    {
+      "name": "Cartridges",
+      "path": "flatpak",
+      "args": ["run", "page.kramo.Cartridges"],
+      "platform": "App"
+    },
+    {
+      "name": "Moonlight (Linux)",
+      "path": "flatpak",
+      "args": ["run", "com.moonlight_stream.Moonlight"],
+      "platform": "App"
+    }
+  ]
+}

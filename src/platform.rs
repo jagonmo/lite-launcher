@@ -1,6 +1,6 @@
 //! Todo lo que depende del sistema operativo vive aquí.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 // ------------------------------------------------------------------ Steam
@@ -41,27 +41,41 @@ pub fn steam_roots() -> Vec<PathBuf> {
         .collect()
 }
 
-// --------------------------------------------------------------- abrir URI
+// ------------------------------------------------------------ ejecutar cosas
+
+/// Lanza un proceso sin esperarlo; un hilo lo recoge al terminar para no dejar zombis.
+fn spawn_detached(mut cmd: Command) -> std::io::Result<()> {
+    let mut child = cmd.spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// Carpeta de trabajo: la indicada, o la del propio ejecutable si es una ruta.
+fn workdir_for(program: &str, workdir: Option<&Path>) -> Option<PathBuf> {
+    if let Some(d) = workdir {
+        return Some(d.to_path_buf());
+    }
+    let p = Path::new(program);
+    if p.is_absolute() {
+        p.parent().map(Path::to_path_buf)
+    } else {
+        None // comando del PATH (p. ej. "flatpak"): carpeta actual
+    }
+}
 
 /// Abre un URI (steam://, com.epicgames.launcher://) con el programa asociado, sin mostrar consola.
 pub fn open_uri(uri: &str) -> bool {
-    let mut cmd = uri_command(uri);
-    match cmd.spawn() {
-        Ok(mut child) => {
-            // Recoger el proceso cuando termine para no dejar zombis.
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-            true
-        }
-        Err(_) => false,
-    }
+    spawn_detached(uri_command(uri)).is_ok()
 }
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[cfg(windows)]
 fn uri_command(uri: &str) -> Command {
     use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut c = Command::new("rundll32");
     c.args(["url.dll,FileProtocolHandler", uri])
         .creation_flags(CREATE_NO_WINDOW);
@@ -73,6 +87,105 @@ fn uri_command(uri: &str) -> Command {
     let mut c = Command::new("xdg-open");
     c.arg(uri);
     c
+}
+
+/// Ejecuta un programa, acceso directo o comando agregado por el usuario.
+#[cfg(windows)]
+pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bool {
+    use std::os::windows::process::CommandExt;
+    const ERROR_ELEVATION_REQUIRED: i32 = 740;
+    let dir = workdir_for(program, workdir);
+    let ext = Path::new(program)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase());
+    let via_shell = matches!(ext.as_deref(), Some("lnk" | "url" | "bat" | "cmd"));
+
+    if !via_shell {
+        let mut c = Command::new(program);
+        c.args(args);
+        if let Some(d) = &dir {
+            c.current_dir(d);
+        }
+        match spawn_detached(c) {
+            Ok(()) => return true,
+            // Pide administrador: abrirlo por el shell para que Windows muestre el aviso de UAC.
+            Err(e) if e.raw_os_error() == Some(ERROR_ELEVATION_REQUIRED) => {}
+            Err(_) => return false,
+        }
+    }
+    // `start` usa ShellExecute: abre accesos directos, .bat y programas que piden administrador.
+    let mut c = Command::new("cmd");
+    c.args(["/C", "start", ""])
+        .arg(program)
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW);
+    if let Some(d) = &dir {
+        c.current_dir(d);
+    }
+    spawn_detached(c).is_ok()
+}
+
+/// Ejecuta un programa, AppImage, script o comando del PATH agregado por el usuario.
+#[cfg(not(windows))]
+pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let p = Path::new(program);
+    let not_executable = p.is_file()
+        && p.metadata()
+            .map(|m| m.permissions().mode() & 0o111 == 0)
+            .unwrap_or(false);
+    if not_executable {
+        // Un archivo sin permiso de ejecución: abrirlo con la app asociada.
+        let mut c = Command::new("xdg-open");
+        c.arg(program);
+        return spawn_detached(c).is_ok();
+    }
+    let mut c = Command::new(program);
+    c.args(args);
+    if let Some(d) = workdir_for(program, workdir) {
+        c.current_dir(d);
+    }
+    spawn_detached(c).is_ok()
+}
+
+// ----------------------------------------------------------- configuración
+
+/// `games.json`: junto al ejecutable si ya existe ahí (modo portátil); si no, en la carpeta
+/// de configuración del usuario. `LITELAUNCHER_CONFIG` permite indicar otra ruta.
+pub fn config_file() -> PathBuf {
+    if let Some(p) = std::env::var_os("LITELAUNCHER_CONFIG") {
+        return PathBuf::from(p);
+    }
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+    {
+        let p = dir.join("games.json");
+        if p.is_file() {
+            return p;
+        }
+    }
+    config_dir().join("games.json")
+}
+
+#[cfg(windows)]
+fn config_dir() -> PathBuf {
+    // %APPDATA%\LiteLauncher
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("LiteLauncher")
+}
+
+#[cfg(not(windows))]
+fn config_dir() -> PathBuf {
+    // $XDG_CONFIG_HOME/litelauncher  (normalmente ~/.config/litelauncher)
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("litelauncher")
 }
 
 // ----------------------------------------------------------------- fuentes

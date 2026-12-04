@@ -1,6 +1,6 @@
 //! Steam: `libraryfolders.vdf` -> `steamapps/appmanifest_*.acf`.
 
-use super::{vdf, Game};
+use super::{vdf, Game, Launch};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -61,8 +61,8 @@ pub fn scan(roots: &[PathBuf]) -> Vec<Game> {
                 }
                 out.push(Game {
                     name,
-                    platform: "Steam",
-                    launch: format!("steam://rungameid/{appid}"),
+                    platform: "Steam".into(),
+                    launch: Launch::Uri(format!("steam://rungameid/{appid}")),
                 });
             }
         }
@@ -116,7 +116,7 @@ mod tests {
 
         let mut names: Vec<_> = scan(&[root])
             .into_iter()
-            .map(|g| (g.name, g.launch))
+            .map(|g| (g.name, g.launch.to_string()))
             .collect();
         names.sort();
         assert_eq!(
