@@ -68,6 +68,19 @@ On Windows, Steam games are launched with `steam.exe -silent -applaunch <id>`: i
 running, it starts in the system tray only, with no window or Big Picture. Steam has to keep
 running while you play (most games require it).
 
+- **No internet:** if Steam is not running yet and its servers can't be reached, LiteLauncher adds
+  `-offlinemode`, so Steam starts straight in offline mode instead of asking. Offline mode only
+  works if this account has signed in on this machine before.
+- **Close Steam after playing** (Settings → Appearance, on by default): when you come back from a
+  Steam game that LiteLauncher started Steam for, Steam is closed cleanly to free its memory. It
+  is left open if Steam was already running, or if you opened it from the store icon.
+
+## Memory while playing
+
+When a game takes the foreground, LiteLauncher drops its cached covers, text and wallpaper and
+asks Windows to take that memory back, so the game gets it. Everything is reloaded when you
+return.
+
 ## Stores
 
 Next to the title there are small icons for the installed stores (Steam, Epic Games and the Xbox
@@ -85,7 +98,7 @@ Game Mode (see [Using it on SteamOS](#using-it-on-steamos-steam-deck-game-mode))
 From the gear ⚙ next to the clock, the Menu/Start button or Esc:
 
 - **Appearance:** accent color (8 colors or a custom hue bar), boot animation, heartbeat sound,
-  24 h / 12 h clock, and store shortcuts on or off.
+  24 h / 12 h clock, store shortcuts on or off and (Windows) closing Steam after playing.
 - **Wallpaper:** a built-in wallpaper, one from the `wallpapers` folder, or the focused game's art
   (default), and whether the accent color comes from the wallpaper.
 - **Language:** automatic (system language), Spanish or English.
@@ -103,7 +116,8 @@ also edit by hand:
   "language": "auto",
   "show_stores": true,
   "wallpaper": "builtin:aurora.webp",
-  "accent_sync": true
+  "accent_sync": true,
+  "close_steam": true
 }
 ```
 

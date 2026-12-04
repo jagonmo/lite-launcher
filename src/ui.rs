@@ -390,6 +390,12 @@ pub struct App {
     pub screen: Screen,
     stores: Vec<Store>,
     store_run: Vec<bool>,
+    /// LiteLauncher started Steam to launch a game (so it may close it afterwards).
+    steam_launched: bool,
+    /// The user opened Steam from the store icon: never close it automatically.
+    steam_user: bool,
+    /// Result of the "is the game over?" check that closes Steam.
+    steam_close_ch: (Sender<bool>, Receiver<bool>),
     store_ch: (Sender<Vec<bool>>, Receiver<Vec<bool>>),
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Settings: selected section and focused option (`None` = the section list).
@@ -482,6 +488,9 @@ impl App {
             screen: Screen::Home,
             stores: Vec::new(),
             store_run: Vec::new(),
+            steam_launched: false,
+            steam_user: false,
+            steam_close_ch: std::sync::mpsc::channel(),
             store_ch: std::sync::mpsc::channel(),
             wake: None,
             set_sec: 0,
@@ -700,6 +709,9 @@ impl App {
 
     fn open_store(&mut self, i: usize) {
         let Some(st) = self.stores.get(i) else { return };
+        if st.id == "steam" {
+            self.steam_user = true;
+        }
         let name = st.name;
         let tpl = if stores::open(st) {
             self.s.opening
@@ -1056,6 +1068,9 @@ impl App {
         let Some(g) = self.focused_game().cloned() else {
             return;
         };
+        if cfg!(windows) && g.platform == "Steam" && !crate::platform::steam_active() {
+            self.steam_launched = true;
+        }
         let tpl = if library::launch(&g) {
             self.s.launching
         } else {
@@ -1064,11 +1079,65 @@ impl App {
         self.set_status(i18n::fill(tpl, &g.name));
     }
 
+    // ---------------------------------------------------------------- focus and memory
+
+    /// A game (or another app) took the foreground: drop every cached texture and give the
+    /// memory back to the system, so the game gets it. Everything is rebuilt on return.
+    pub fn release_memory(&mut self) {
+        self.arts.clear();
+        self.texts.clear();
+        self.shapes.clear();
+        self.pending.clear();
+        self.bg_key = None;
+        self.bg_prev = None;
+        self.wall = None; // also stops the animated wallpaper's decoder thread
+        crate::platform::trim_memory();
+    }
+
+    /// Back in the foreground: reload what `release_memory` dropped and, if LiteLauncher started
+    /// Steam for a game that has ended, close Steam.
+    pub fn focus_regained(&mut self) {
+        self.load_wallpaper();
+        self.dirty = true;
+        self.maybe_close_steam();
+    }
+
+    #[cfg(windows)]
+    fn maybe_close_steam(&mut self) {
+        if !(self.settings.close_steam && self.steam_launched) || self.steam_user {
+            return;
+        }
+        let tx = self.steam_close_ch.0.clone();
+        let wake = self.wake.clone();
+        std::thread::spawn(move || {
+            // Give Steam a moment to clear RunningAppID after the game exits.
+            std::thread::sleep(Duration::from_secs(3));
+            let game_over = crate::platform::steam_running_app().is_none();
+            if game_over && crate::platform::steam_active() {
+                crate::platform::open_uri("steam://exit");
+            }
+            let _ = tx.send(game_over);
+            if let Some(w) = &wake {
+                w();
+            }
+        });
+    }
+
+    #[cfg(not(windows))]
+    fn maybe_close_steam(&mut self) {}
+
     // ---------------------------------------------------------------- resources
 
     /// Collects what the threads finished loading and the network state.
     pub fn poll_background(&mut self) {
         self.advance_wallpaper();
+        while let Ok(game_over) = self.steam_close_ch.1.try_recv() {
+            if game_over && self.steam_launched {
+                self.steam_launched = false;
+                self.set_status(i18n::fill(self.s.closing, "Steam"));
+                self.refresh_stores(&[2000, 6000]);
+            }
+        }
         while let Ok(run) = self.store_ch.1.try_recv() {
             if run.len() == self.store_run.len() && run != self.store_run {
                 self.store_run = run;
@@ -1077,6 +1146,9 @@ impl App {
         }
         while let Ok(Loaded { key, img, fallback }) = self.loader.rx.try_recv() {
             self.pending.remove(&key);
+            if !self.focused {
+                continue; // memory was released for the game; it is requested again on return
+            }
             match img.and_then(|i| upload(&self.tc, &i)) {
                 Some(t) => {
                     self.arts.insert(key.clone(), t);
