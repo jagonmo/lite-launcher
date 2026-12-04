@@ -1,11 +1,11 @@
-//! Epic Games: manifests JSON en `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`.
-//! (En Linux, Epic se integrará más adelante vía Heroic.)
+//! Epic Games: JSON manifests in `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`.
+//! (On Linux, Epic will be integrated later through Heroic.)
 
 use super::{Art, Game, Launch};
 use serde_json::Value;
 
-/// Convierte un manifest `.item` en un juego, descartando DLC e instalaciones incompletas.
-#[cfg_attr(not(windows), allow(dead_code))] // en Linux solo lo usan las pruebas, por ahora
+/// Turns a `.item` manifest into a game, skipping DLC and incomplete installs.
+#[cfg_attr(not(windows), allow(dead_code))] // on Linux only the tests use it, for now
 pub fn parse_manifest(json: &str) -> Option<Game> {
     let v: Value = serde_json::from_str(json).ok()?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
@@ -61,7 +61,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn juego_valido() {
+    fn valid_game() {
         let g = parse_manifest(
             r#"{ "bIsIncompleteInstall": false, "DisplayName": "Alan Wake 2 é", "AppName": "Dove",
                  "MainGameAppName": "Dove", "CatalogNamespace": "ns1", "CatalogItemId": "item1" }"#,
@@ -75,7 +75,7 @@ mod tests {
     }
 
     #[test]
-    fn descarta_dlc_e_incompletos() {
+    fn skips_dlc_and_incomplete() {
         assert!(parse_manifest(
             r#"{ "DisplayName": "DLC", "AppName": "D1", "MainGameAppName": "Dove",
                                     "CatalogNamespace": "x", "CatalogItemId": "y" }"#
@@ -86,6 +86,6 @@ mod tests {
                                     "CatalogNamespace": "x", "CatalogItemId": "y" }"#
         )
         .is_none());
-        assert!(parse_manifest("no es json").is_none());
+        assert!(parse_manifest("not json").is_none());
     }
 }

@@ -1,6 +1,6 @@
 ---
 name: litelauncher-pr
-description: Branch, commit, open pull requests and cut releases for LiteLauncher the way this project does - Spanish branch names, Spanish commit messages with bullet bodies, one feature per PR into main on jagonmo/lite-launcher, README kept in sync, screenshots in the PR, and v* tags that trigger the GitHub Release. Use in the lite-launcher repo when starting a feature, committing, pushing, creating or updating a PR, checking CI on a PR, or publishing a new version.
+description: Branch, commit, open pull requests and cut releases for LiteLauncher the way this project does - English branch names, English commit messages with bullet bodies, one feature per PR into main on jagonmo/lite-launcher, README kept in sync, screenshots in the PR, and v* tags that trigger the GitHub Release. Use in the lite-launcher repo when starting a feature, committing, pushing, creating or updating a PR, checking CI on a PR, or publishing a new version.
 ---
 
 # Branches, commits, PRs and releases
@@ -10,63 +10,65 @@ Only commit, push, open PRs or tag when the user asks.
 
 ## Branch
 
-One feature per branch, from an up-to-date `main`, short Spanish kebab-case name describing
-the feature (history: `juegos-manuales`, `estetica`, `ajustes`, `tiendas`, `steam-silencioso`,
-`fondos`):
+One feature per branch, from an up-to-date `main`, short English kebab-case name describing
+the feature (e.g. `wallpapers`, `stores`, `steam-silent`, `english`; older branches have Spanish
+names):
 
 ```bash
 git switch main && git pull --ff-only
-git switch -c <nombre>
+git switch -c <name>
 ```
 
 ## Before committing
 
 - `cargo fmt`, `cargo test --release` (see `litelauncher-test`).
-- README.md (Spanish) updated if controls, CLI flags, settings, file formats, platforms or
-  stores changed. `docs/ARQUITECTURA.md` if the structure changed; `CLAUDE.md` if an
+- README.md (English) updated if controls, CLI flags, settings, file formats, platforms or
+  stores changed. `docs/ARCHITECTURE.md` if the structure changed; `CLAUDE.md` if an
   invariant or command changed.
 - No `*.bmp`, `target/`, or user config files staged.
 
-## Commit message (Spanish)
+## Commit message (English)
 
 ```
-<Título: el cambio visible para el usuario, sin punto final>
+<Title: the user-visible change, no trailing period>
 
-- Qué cambia y por qué, en viñetas envueltas a ~72 columnas.
-- Detalles de implementación que importan (hilos, consumo, compatibilidad).
-- Comportamientos que se mantienen o casos especiales.
+- What changes and why, in bullets wrapped at ~72 columns.
+- Implementation details that matter (threads, power usage, compatibility).
+- Behaviors that are kept, or special cases.
 ```
 
-Short single-purpose commits may use one paragraph instead of bullets. Real examples:
+Short single-purpose commits may use one paragraph instead of bullets. Examples:
 
-- `Fondos de pantalla propios (fijos y animados) y resaltado que se apaga al quitar el ratón`
-- `Lanzar juegos de Steam sin abrir su ventana en Windows`
-- `Accesos a tiendas en la barra superior y animación de inicio más pausada`
+- `Add custom wallpapers (still and animated) and turn off hover highlight when the mouse leaves`
+- `Launch Steam games without opening its window on Windows`
+- `Translate code comments, docs and tooling text to English`
+
+Commits before December 2026 are in Spanish; leave history as is.
 
 End with the attribution trailer(s) the session requires.
 
 ## Pull request
 
 ```bash
-git push -u origin <nombre>
-gh pr create --repo jagonmo/lite-launcher --base main --title "<mismo título>" --body-file <archivo>
+git push -u origin <name>
+gh pr create --repo jagonmo/lite-launcher --base main --title "<same title>" --body-file <file>
 ```
 
-Body (Spanish):
+Body (English):
 
 ```markdown
-## Qué cambia
+## What changes
 - …
 
-## Cómo probarlo
-- `cargo run --release -- --demo --windowed` y …
-- Pasos con control / teclado.
+## How to test
+- `cargo run --release -- --demo --windowed` and …
+- Steps with controller / keyboard.
 
-## Capturas
-<antes / después a 1920×1080 y 1280×800, from litelauncher-dev --screenshot>
+## Screenshots
+<before / after at 1920×1080 and 1280×800, from litelauncher-dev --screenshot>
 
-## Notas
-- Windows / Linux: qué se probó en cada uno (y qué solo compiló CI).
+## Notes
+- Windows / Linux: what was tested on each (and what only CI compiled).
 ```
 
 Screenshots: convert BMP → PNG; attach them by dragging into the PR on GitHub, or ask the user

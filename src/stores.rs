@@ -1,5 +1,5 @@
-//! Accesos directos a las tiendas instaladas (Steam, Epic, Xbox): abrirlas para descargar
-//! juegos y cerrarlas al terminar.
+//! Shortcuts to the installed stores (Steam, Epic, Xbox): open them to download
+//! games and close them when done.
 
 use crate::platform;
 use image::RgbaImage;
@@ -8,16 +8,16 @@ use std::path::PathBuf;
 #[derive(Clone, Debug)]
 enum Open {
     Uri(&'static str),
-    /// App de la Microsoft Store (AUMID), abierta con `explorer shell:AppsFolder\…`.
+    /// Microsoft Store app (AUMID), opened with `explorer shell:AppsFolder\…`.
     #[cfg_attr(not(windows), allow(dead_code))]
     Package(&'static str),
 }
 
 #[derive(Clone, Debug)]
 enum Close {
-    /// La tienda se cierra sola con este URI (Steam termina sus descargas limpiamente).
+    /// The store closes itself with this URI (Steam finishes its downloads cleanly).
     Uri(&'static str),
-    /// Terminar sus procesos.
+    /// Kill its processes.
     #[cfg_attr(not(windows), allow(dead_code))]
     Kill,
 }
@@ -26,12 +26,12 @@ enum Close {
 pub struct Store {
     pub id: &'static str,
     pub name: &'static str,
-    /// Programa del que sacar el ícono.
+    /// Program to take the icon from.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub exe: Option<PathBuf>,
     open: Open,
     close: Close,
-    /// Procesos; el primero indica si la tienda está abierta.
+    /// Processes; the first one tells whether the store is running.
     procs: &'static [&'static str],
 }
 
@@ -41,7 +41,7 @@ impl Store {
     }
 }
 
-/// Tiendas instaladas en este equipo.
+/// Stores installed on this machine.
 #[cfg(windows)]
 pub fn detect() -> Vec<Store> {
     let mut v = Vec::new();
@@ -51,7 +51,7 @@ pub fn detect() -> Vec<Store> {
             id: "steam",
             name: "Steam",
             exe: exe.is_file().then_some(exe),
-            // Big Picture: tienda y descargas manejables con el control.
+            // Big Picture: store and downloads usable with the controller.
             open: Open::Uri("steam://open/bigpicture"),
             close: Close::Uri("steam://exit"),
             procs: &["steam.exe", "steamwebhelper.exe"],
@@ -98,7 +98,7 @@ pub fn detect() -> Vec<Store> {
     v
 }
 
-/// En Linux / SteamOS solo Steam (Epic y otras se usan desde Heroic, que se agrega a mano).
+/// On Linux / SteamOS only Steam (Epic and others are used through Heroic, added by hand).
 #[cfg(not(windows))]
 pub fn detect() -> Vec<Store> {
     if platform::steam_roots().is_empty() {
@@ -149,7 +149,7 @@ fn kill(procs: &[&str]) -> bool {
 
 #[cfg(not(windows))]
 fn kill(procs: &[&str]) -> bool {
-    // Intentar con todos aunque alguno falle.
+    // Try them all even if one fails.
     let ok: Vec<bool> = procs
         .iter()
         .map(|p| {
@@ -162,7 +162,7 @@ fn kill(procs: &[&str]) -> bool {
     ok.contains(&true)
 }
 
-/// Para cada tienda, si está abierta ahora (una sola consulta de procesos).
+/// For each store, whether it is running right now (a single process query).
 pub fn running(stores: &[Store]) -> Vec<bool> {
     let names = process_names();
     stores
@@ -188,7 +188,7 @@ fn process_names() -> Vec<String> {
     }
 }
 
-/// `"steam.exe","1234","Console","1","45,000 K"` → nombres de imagen.
+/// `"steam.exe","1234","Console","1","45,000 K"` → image names.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn parse_tasklist(text: &str) -> Vec<String> {
     text.lines()
@@ -214,7 +214,7 @@ fn process_names() -> Vec<String> {
         .collect()
 }
 
-/// Ícono de la tienda tal como está instalado (no se incluyen logotipos en el programa).
+/// Store icon as installed (no logos are bundled with the program).
 pub fn icon(s: &Store) -> Option<RgbaImage> {
     #[cfg(windows)]
     {
@@ -262,10 +262,10 @@ mod win_icon {
         DestroyIcon, GetIconInfo, PrivateExtractIconsW, HICON, ICONINFO,
     };
 
-    /// Primer ícono de un .exe al tamaño pedido, en RGBA.
+    /// First icon of an .exe at the requested size, as RGBA.
     pub fn extract(exe: &Path, size: i32) -> Option<RgbaImage> {
         let wide: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
-        // SAFETY: búferes del tamaño indicado; los objetos GDI se liberan antes de salir.
+        // SAFETY: buffers of the stated size; GDI objects are released before returning.
         unsafe {
             let mut icon: HICON = std::ptr::null_mut();
             let mut id = 0u32;
@@ -280,7 +280,7 @@ mod win_icon {
                 let mut bi: BITMAPINFO = std::mem::zeroed();
                 bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
                 bi.bmiHeader.biWidth = size;
-                bi.bmiHeader.biHeight = -size; // de arriba hacia abajo
+                bi.bmiHeader.biHeight = -size; // top-down
                 bi.bmiHeader.biPlanes = 1;
                 bi.bmiHeader.biBitCount = 32;
                 bi.bmiHeader.biCompression = BI_RGB;
@@ -297,7 +297,7 @@ mod win_icon {
                 );
                 ReleaseDC(std::ptr::null_mut(), dc);
                 if lines == size {
-                    // BGRA → RGBA; íconos antiguos sin alfa: opacos.
+                    // BGRA → RGBA; old icons without alpha: opaque.
                     let no_alpha = px.chunks(4).all(|c| c[3] == 0);
                     for c in px.chunks_mut(4) {
                         c.swap(0, 2);
@@ -327,7 +327,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lista_de_procesos() {
+    fn process_list() {
         let t = "\"System Idle Process\",\"0\",\"Services\",\"0\",\"8 K\"\r\n\
                  \"steam.exe\",\"4120\",\"Console\",\"1\",\"52,412 K\"\r\n\
                  INFO: No tasks are running\r\n";

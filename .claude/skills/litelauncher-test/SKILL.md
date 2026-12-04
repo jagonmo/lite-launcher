@@ -1,6 +1,6 @@
 ---
 name: litelauncher-test
-description: Run and write tests for LiteLauncher the way CI does (cargo test --release on Windows and Linux). Covers where tests live, the Spanish naming style, splitting parsing from I/O so it is testable, temp-dir file tests, and the cfg(windows) blind spot. Use in the lite-launcher repo when running tests, adding tests for a change, checking a change before commit or PR, or when the GitHub Actions Build workflow fails.
+description: Run and write tests for LiteLauncher the way CI does (cargo test --release on Windows and Linux). Covers where tests live, the English naming style, splitting parsing from I/O so it is testable, temp-dir file tests, and the cfg(windows) blind spot. Use in the lite-launcher repo when running tests, adding tests for a change, checking a change before commit or PR, or when the GitHub Actions Build workflow fails.
 ---
 
 # Test LiteLauncher
@@ -23,8 +23,8 @@ Tests link SDL2, so the build prerequisites in `litelauncher-dev` apply (libsdl2
 
 - Bottom of each source file: `#[cfg(test)] mod tests { use super::*; … }`
   (`library/mod.rs` uses `mod launch_tests`).
-- Names and comments in **Spanish**, describing behavior: `entradas_variadas`,
-  `lista_directa_y_json_invalido`, `detecta_variantes_y_respaldo`, `tiempo_relativo`.
+- Names and comments in **English**, describing behavior: `mixed_entries`,
+  `bare_list_and_invalid_json`, `detects_variants_and_fallback`, `relative_time`.
 - Test **pure functions**. Existing examples to copy:
   - parsers: `library/vdf.rs`, `library/epic.rs::parse_manifest`, `library/custom.rs::parse`,
     `settings.rs::parse`, `status.rs::parse_netsh` / `parse_proc_wireless`,

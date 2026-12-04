@@ -1,5 +1,5 @@
-//! LiteLauncher: launcher ligero a pantalla completa para jugar con control.
-//! Solo redibuja cuando algo cambia o se anima, y no hace nada mientras un juego tiene el foco.
+//! LiteLauncher: lightweight full-screen launcher for playing with a controller.
+//! It only redraws when something changes or animates, and does nothing while a game has focus.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -34,7 +34,7 @@ const REPEAT_DELAY: Duration = Duration::from_millis(350);
 const REPEAT_RATE: Duration = Duration::from_millis(110);
 const STICK_ON: i32 = 16000;
 
-/// Evento propio para despertar el bucle desde otros hilos (arte cargado, red cambió).
+/// Custom event to wake the loop from other threads (art loaded, network changed).
 struct Wake;
 
 struct Input {
@@ -129,7 +129,7 @@ fn open_pad(gcs: &GameControllerSubsystem, index: u32, pads: &mut Pads) -> Optio
     Some(kind)
 }
 
-/// Cambia los botones en pantalla al dispositivo que se acaba de usar.
+/// Switches the on-screen buttons to the device that was just used.
 fn used(app: &mut App, mouse: &MouseUtil, k: InputKind, show_cursor: bool) {
     app.set_input(k);
     mouse.show_cursor(show_cursor);
@@ -141,7 +141,7 @@ fn pad_kind(pads: &Pads, which: u32) -> InputKind {
         .map_or(InputKind::Generic, |(_, k)| *k)
 }
 
-/// Devuelve false para salir.
+/// Returns false to quit.
 fn handle(
     app: &mut App,
     inp: &mut Input,
@@ -154,7 +154,7 @@ fn handle(
         Event::Quit { .. } => return false,
         Event::Window { win_event, .. } => match win_event {
             WindowEvent::FocusGained => {
-                // Volvimos de un juego (o arrancamos): refrescar por si cambió algo.
+                // Back from a game (or just started): refresh in case something changed.
                 app.focused = true;
                 app.rescan();
                 app.refresh_stores(&[0, 3000]);
@@ -168,7 +168,7 @@ fn handle(
         },
         Event::ControllerDeviceAdded { which, .. } => {
             if let Some(k) = open_pad(gcs, which, pads) {
-                used(app, mouse, k, false); // un control recién conectado pasa a ser el actual
+                used(app, mouse, k, false); // a newly connected controller becomes the current one
             }
         }
         Event::ControllerDeviceRemoved { which, .. } => {
@@ -180,7 +180,7 @@ fn handle(
                 used(app, mouse, InputKind::Keyboard, false);
             }
         }
-        // Arrastrar un .exe / acceso directo a la ventana lo agrega a games.json.
+        // Dropping an .exe / shortcut on the window adds it to games.json.
         Event::DropFile { filename, .. } => add_custom(app, &filename),
         Event::User { .. } => app.poll_background(),
         _ if !app.focused => {}
@@ -208,7 +208,7 @@ fn handle(
                 Axis::LeftY => inp.left.1 = value as i32,
                 _ => return true,
             }
-            // Solo un movimiento claro cuenta como "usar el control" (no el ruido del stick).
+            // Only a clear movement counts as "using the controller" (not stick noise).
             if (value as i32).abs() >= STICK_ON {
                 used(app, mouse, pad_kind(pads, which), false);
             }
@@ -217,7 +217,7 @@ fn handle(
         Event::MouseMotion {
             x, y, xrel, yrel, ..
         } => {
-            // Un movimiento mínimo no cuenta (temblores del panel táctil, etc.).
+            // A tiny movement does not count (touchpad jitter, etc.).
             if xrel.abs() + yrel.abs() > 2 || app.input == InputKind::Keyboard {
                 used(app, mouse, InputKind::Keyboard, true);
                 app.hover(x, y);
@@ -260,7 +260,7 @@ fn handle(
             } else if k == Keycode::X {
                 app.secondary()
             } else if k == Keycode::Escape || k == Keycode::Backspace {
-                app.back(k == Keycode::Escape); // Esc en Inicio abre Ajustes
+                app.back(k == Keycode::Escape); // Esc on Home opens Settings
             }
         }
         Event::KeyUp {
@@ -271,7 +271,7 @@ fn handle(
     true
 }
 
-/// Milisegundos hasta el siguiente cambio de minuto (para el reloj).
+/// Milliseconds until the next minute change (for the clock).
 fn until_next_minute() -> Duration {
     use chrono::Timelike;
     let now = chrono::Local::now();
@@ -284,7 +284,7 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
     for i in 0..gcs.num_joysticks().unwrap_or(0) {
         if gcs.is_game_controller(i) {
             if let Some(k) = open_pad(gcs, i, &mut pads) {
-                app.set_input(k); // si hay un control al arrancar, mostrar sus botones
+                app.set_input(k); // if a controller is connected at startup, show its buttons
             }
         }
     }
@@ -295,7 +295,7 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
         left: (0, 0),
     };
     let mut next_minute = Instant::now() + until_next_minute();
-    // LITELAUNCHER_TRACE=1: imprime por qué se redibuja cada cuadro (diagnóstico de consumo).
+    // LITELAUNCHER_TRACE=1: prints why each frame is redrawn (power-usage diagnostics).
     let trace = std::env::var_os("LITELAUNCHER_TRACE").is_some();
 
     loop {
@@ -314,7 +314,7 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
             app.render();
         }
 
-        // Esperar el siguiente evento. Animando: ~60 fps; si no, dormir hasta que haga falta.
+        // Wait for the next event. While animating: ~60 fps; otherwise sleep until needed.
         let now = Instant::now();
         let mut timeout = next_minute.saturating_duration_since(now);
         if app.focused && app.animating {
@@ -395,8 +395,8 @@ fn demo_games() -> Vec<Game> {
         .collect()
 }
 
-/// Mensaje para las opciones de línea de comandos: consola y, en Windows, también ventana
-/// (el .exe de release no tiene consola).
+/// Message for the command-line options: console and, on Windows, also a window
+/// (the release .exe has no console).
 fn notify(msg: &str) {
     println!("{msg}");
     if cfg!(all(windows, not(debug_assertions))) {
@@ -430,10 +430,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a == f);
 
-    // --add <ruta> [--name <nombre>]: agrega un ejecutable/acceso directo a games.json y sale.
+    // --add <path> [--name <name>]: adds an executable/shortcut to games.json and exits.
     if has("--add") {
         let Some(path) = arg_after(&args, "--add") else {
-            notify("Uso: litelauncher --add <ruta> [--name <nombre>]");
+            notify("Usage: litelauncher --add <path> [--name <name>]");
             std::process::exit(2)
         };
         let cfg = platform::config_file();
@@ -450,7 +450,7 @@ fn main() {
         notify(&platform::config_file().display().to_string());
         return;
     }
-    // --launch "<nombre>": abre un juego por nombre (útil para accesos directos) y sale.
+    // --launch "<name>": opens a game by name (useful for shortcuts) and exits.
     if has("--launch") {
         let wanted = arg_after(&args, "--launch")
             .map(|s| s.to_lowercase())
@@ -458,12 +458,12 @@ fn main() {
         let games = library::scan_all();
         match games.iter().find(|g| g.name.to_lowercase() == wanted) {
             Some(g) if library::launch(g) => {
-                std::thread::sleep(Duration::from_millis(500)); // que el hijo arranque
+                std::thread::sleep(Duration::from_millis(500)); // let the child start
                 return;
             }
-            Some(g) => notify(&format!("No se pudo iniciar {}", g.name)),
+            Some(g) => notify(&format!("Could not start {}", g.name)),
             None => notify(&format!(
-                "No se encontró \"{}\". Usa --list para ver los nombres.",
+                "\"{}\" not found. Use --list to see the names.",
                 arg_after(&args, "--launch").map_or("", |s| s)
             )),
         }
@@ -476,9 +476,9 @@ fn main() {
         return;
     }
 
-    sdl2::hint::set("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2"); // resolución nativa
-    sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0"); // ignorar el control en juego
-    sdl2::hint::set("SDL_RENDER_SCALE_QUALITY", "1"); // escalado suave (fondo difuminado)
+    sdl2::hint::set("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2"); // native resolution
+    sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0"); // ignore the controller while in game
+    sdl2::hint::set("SDL_RENDER_SCALE_QUALITY", "1"); // smooth scaling (blurred background)
 
     let sdl = sdl2::init().unwrap_or_else(|e| fail(&e));
     let video = sdl.video().unwrap_or_else(|e| fail(&e));
@@ -503,7 +503,7 @@ fn main() {
             wb.fullscreen_desktop();
         }
         let mut w = wb.build().unwrap_or_else(|e| fail(&e.to_string()));
-        // Ícono de la ventana (Linux; en Windows también lo da el recurso del .exe).
+        // Window icon (Linux; on Windows the .exe resource provides it too).
         let mut icon = image::load_from_memory(include_bytes!("../assets/icon_64.png"))
             .map(|i| i.to_rgba8())
             .unwrap_or_else(|_| image::RgbaImage::new(1, 1));
@@ -522,7 +522,7 @@ fn main() {
         .build()
     {
         Ok(c) => c,
-        // Sin aceleración (máquinas virtuales, drivers raros): reintentar en software.
+        // No acceleration (virtual machines, odd drivers): retry in software.
         Err(_) => make_window(false)
             .into_canvas()
             .software()
@@ -532,7 +532,7 @@ fn main() {
     sdl.mouse().show_cursor(false);
     let mut pump = sdl.event_pump().unwrap_or_else(|e| fail(&e));
 
-    // Avisos desde otros hilos.
+    // Notifications from other threads.
     let waker = |sender: sdl2::event::EventSender| {
         let s = Mutex::new(sender);
         move || {
@@ -557,7 +557,7 @@ fn main() {
         app.rescan();
     }
 
-    // --screenshot <archivo.bmp> [--at <seg>] [--focus feature|side:N|row:R:C]: un cuadro y sale.
+    // --screenshot <file.bmp> [--at <sec>] [--focus feature|side:N|row:R:C]: one frame and exit.
     if let Some(out) = arg_after(&args, "--screenshot").cloned() {
         if has("--no-boot") {
             app.settings.boot_animation = false;
@@ -576,7 +576,7 @@ fn main() {
                 "store" => Focus::Store(n(1)),
                 _ => Focus::Feature,
             };
-            // Llegar navegando, para que los desplazamientos queden como en uso real.
+            // Get there by navigating, so scrolling ends up as in real use.
             app.render();
             if let Focus::Row(r, c) = target {
                 app.step(Dir::Down);
@@ -604,7 +604,7 @@ fn main() {
         if has("--status") {
             app.set_status(i18n::fill(app.s.launching, "Portal 2"));
         }
-        // --settings <sección>[:<opción>]  (p. ej. 0:1 = Apariencia, tono personalizado)
+        // --settings <section>[:<option>]  (e.g. 0:1 = Appearance, custom hue)
         if let Some(spec) = arg_after(&args, "--settings") {
             app.toggle_settings();
             let mut it = spec.split(':').map(|v| v.parse::<usize>().unwrap_or(0));
@@ -625,17 +625,17 @@ fn main() {
             Some("keyboard") => InputKind::Keyboard,
             _ => InputKind::Xbox,
         });
-        // --store-running N  muestra la tienda N como abierta.
+        // --store-running N  shows store N as running.
         if let Some(i) = arg_after(&args, "--store-running").and_then(|v| v.parse().ok()) {
             app.set_store_running(i, true);
         }
-        // --hover x:y  simula el puntero del ratón en esa posición.
+        // --hover x:y  simulates the mouse pointer at that position.
         if let Some((hx, hy)) = arg_after(&args, "--hover").and_then(|v| v.split_once(':')) {
             app.set_input(InputKind::Keyboard);
             app.render();
             app.hover(hx.parse().unwrap_or(0), hy.parse().unwrap_or(0));
         }
-        // Esperar a que cargue el arte y a que terminen los desplazamientos.
+        // Wait for the art to load and for scrolling to finish.
         let start = Instant::now();
         for _ in 0..240 {
             app.poll_background();

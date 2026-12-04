@@ -1,4 +1,4 @@
-//! Textos de la interfaz. Idioma del sistema si hay traducción; si no, inglés.
+//! UI strings. System language if there is a translation; otherwise English.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
@@ -14,13 +14,13 @@ pub struct Strings {
     pub empty: &'static str,
     pub play: &'static str,
     pub refresh: &'static str,
-    pub launching: &'static str, // "{}" = nombre del juego
+    pub launching: &'static str, // "{}" = game name
     pub failed: &'static str,
     pub added: &'static str,
     pub add_failed: &'static str,
     pub open: &'static str,
     pub close: &'static str,
-    pub opening: &'static str, // "{}" = tienda
+    pub opening: &'static str, // "{}" = store
     pub closing: &'static str,
     pub stores: &'static str,
     pub wallpaper: &'static str,
@@ -129,7 +129,7 @@ const ES: Strings = Strings {
     about_text: "Launcher ligero a pantalla completa para jugar con control.",
 };
 
-/// "es-MX", "es_ES.UTF-8", "es" -> Es; cualquier otro -> En.
+/// "es-MX", "es_ES.UTF-8", "es" -> Es; anything else -> En.
 pub fn from_locale(locale: Option<&str>) -> Lang {
     match locale.map(|l| l.to_ascii_lowercase()) {
         Some(l) if l == "es" || l.starts_with("es-") || l.starts_with("es_") => Lang::Es,
@@ -138,12 +138,12 @@ pub fn from_locale(locale: Option<&str>) -> Lang {
 }
 
 pub fn detect() -> Lang {
-    // LITELAUNCHER_LANG permite forzarlo (útil para probar).
+    // LITELAUNCHER_LANG forces it (useful for testing).
     let forced = std::env::var("LITELAUNCHER_LANG").ok();
     from_locale(forced.as_deref().or(sys_locale::get_locale().as_deref()))
 }
 
-/// Idioma final según la preferencia guardada en Ajustes.
+/// Final language according to the preference saved in Settings.
 pub fn resolve(pref: crate::settings::LangPref) -> Lang {
     use crate::settings::LangPref;
     match pref {
@@ -164,7 +164,7 @@ pub fn fill(template: &str, value: &str) -> String {
     template.replacen("{}", value, 1)
 }
 
-/// "hace 2 h" / "2 h ago" a partir de los segundos transcurridos.
+/// "hace 2 h" / "2 h ago" from the elapsed seconds.
 pub fn ago(lang: Lang, secs: i64) -> String {
     let m = secs.max(0) / 60;
     let h = m / 60;
@@ -205,18 +205,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detecta_variantes_y_respaldo() {
+    fn detects_variants_and_fallback() {
         assert_eq!(from_locale(Some("es-MX")), Lang::Es);
         assert_eq!(from_locale(Some("es_AR.UTF-8")), Lang::Es);
         assert_eq!(from_locale(Some("ES")), Lang::Es);
         assert_eq!(from_locale(Some("en-US")), Lang::En);
-        assert_eq!(from_locale(Some("sv-SE")), Lang::En); // sin traducción -> inglés
+        assert_eq!(from_locale(Some("sv-SE")), Lang::En); // no translation -> English
         assert_eq!(from_locale(Some("est")), Lang::En); // no confundir con "es"
         assert_eq!(from_locale(None), Lang::En);
     }
 
     #[test]
-    fn tiempo_relativo() {
+    fn relative_time() {
         let (min, hour, day) = (60, 3600, 86400);
         assert_eq!(ago(Lang::Es, 30), "hace un momento");
         assert_eq!(ago(Lang::Es, 5 * min), "hace 5 min");

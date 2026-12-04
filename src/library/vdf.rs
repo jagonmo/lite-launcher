@@ -1,5 +1,5 @@
-//! Lector mínimo del formato VDF/ACF de Valve:
-//! `"clave" "valor"` o `"clave" { ... }`.
+//! Minimal reader for Valve's VDF/ACF format:
+//! `"key" "value"` or `"key" { ... }`.
 
 #[derive(Debug, PartialEq)]
 enum Tok {
@@ -37,7 +37,7 @@ fn tokens(s: &str) -> Vec<Tok> {
     out
 }
 
-/// Todos los valores cuya clave sea `key` (sin distinguir mayúsculas), a cualquier profundidad.
+/// Every value whose key is `key` (case-insensitive), at any depth.
 pub fn values(text: &str, key: &str) -> Vec<String> {
     let t = tokens(text);
     t.windows(2)
@@ -64,7 +64,7 @@ mod tests {
 }"#;
 
     #[test]
-    fn lee_rutas_con_escapes() {
+    fn reads_paths_with_escapes() {
         assert_eq!(
             values(LIBS, "path"),
             vec!["C:\\Program Files (x86)\\Steam", "D:\\SteamLibrary"]
@@ -72,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn primer_valor_y_mayusculas() {
+    fn first_value_and_case() {
         let acf = r#""AppState" { "appid" "620" "Name" "Portal 2" "StateFlags" "4" }"#;
         assert_eq!(first(acf, "appid").as_deref(), Some("620"));
         assert_eq!(first(acf, "name").as_deref(), Some("Portal 2"));
@@ -80,7 +80,7 @@ mod tests {
     }
 
     #[test]
-    fn llave_seguida_de_bloque_no_es_valor() {
+    fn key_followed_by_block_is_not_a_value() {
         assert!(values(LIBS, "apps").is_empty());
     }
 }
