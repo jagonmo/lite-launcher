@@ -61,6 +61,8 @@ cargo test --release     # lo mismo que corre CI en Windows y Linux
 - Si una prueba escribe archivos, que sea en `std::env::temp_dir()` con el PID en el nombre,
   y que borre la carpeta al terminar (ver `library/custom.rs`).
 - La compilación de Linux no ve el código `#[cfg(windows)]`: un cambio ahí solo se compila en CI.
+- Para ver el comportamiento del Modo Juego de SteamOS fuera de un Deck:
+  `LITELAUNCHER_GAMEMODE=1 cargo run --release -- --windowed` (sin íconos de tiendas).
 
 Antes de subir un cambio conviene además:
 

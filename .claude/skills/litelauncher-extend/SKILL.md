@@ -36,7 +36,9 @@ a screenshot check (`litelauncher-dev`), and a `README.md` update in Spanish.
 
 In `stores.rs`, add a `Store { id, name, exe, open, close, procs }` to the `detect()` for each OS
 where it exists. Detection must be cheap (file/dir existence only). `procs[0]` decides "running".
-Prefer `Close::Uri` if the store has a clean-exit URI, else `Close::Kill`. Icons are pulled from
+Prefer `Close::Uri` if the store has a clean-exit URI, else `Close::Kill`. In SteamOS Game Mode
+(`platform::game_mode()`) Linux returns no stores; keep anything that could quit or restart
+Steam out of that path. Icons are pulled from
 `exe` on Windows; elsewhere the initial letter is drawn. Update README "Tiendas".
 
 ## A user setting

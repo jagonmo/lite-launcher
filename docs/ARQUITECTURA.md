@@ -135,6 +135,9 @@ procesos) y qué procesos indican que está abierta. Saber si están abiertas re
 procesos (`tasklist` / `/proc`), así que se hace en un hilo (`App::refresh_stores`) con
 reintentos diferidos. En Windows el ícono se extrae del ejecutable instalado.
 
+En el Modo Juego de SteamOS (`platform::game_mode()`) Linux no muestra tiendas: Steam es la
+interfaz de la sesión, Big Picture no aplica y `steam://exit` cerraría la sesión entera.
+
 ## Arte (`art.rs`, `gfx.rs`)
 
 `App::art()` pide una imagen con una clave `"{Kind:?}:{id}:{w}x{h}"`. Si no está en caché ni
@@ -191,3 +194,17 @@ Lo dependiente del SO está en `platform.rs` y en funciones con `#[cfg(windows)]
 `#[cfg(not(windows))]` en `stores.rs`, `status.rs` y `library/`. Cada función de un lado tiene
 su gemela del otro con la misma firma. Las que solo usa un sistema llevan
 `#[cfg_attr(not(windows), allow(dead_code))]` para que la compilación de Linux no avise.
+
+## SteamOS y el Modo Juego
+
+En el Modo Juego la pantalla la maneja gamescope y solo muestra lo que Steam abre, así que
+LiteLauncher se instala como juego que no es de Steam (sin plugin de Decky: un proceso abierto
+desde un plugin no se vería). `platform::game_mode()` reconoce cualquier sesión de gamescope
+(SteamOS, Bazzite, ChimeraOS) por `XDG_CURRENT_DESKTOP=gamescope` o `GAMESCOPE_WAYLAND_DISPLAY`;
+`LITELAUNCHER_GAMEMODE=1` / `0` lo fuerza. La lógica está en `game_mode_from`, que recibe el
+lector de variables para poder probarla.
+
+Ahí Steam es la sesión: nada debe cerrarlo ni reiniciarlo. Lo que dependa del Modo Juego
+consulta `game_mode()` (hoy solo `stores::detect`). Falta probar en un Deck cómo se comportan
+los juegos de Steam abiertos desde el acceso de LiteLauncher y los eventos de foco de SDL bajo
+gamescope.
