@@ -5,11 +5,11 @@ Windows' Xbox Full Screen Experience on handhelds (ROG Ally) and also runs on de
 SteamOS. Rust 2021 + SDL2, single binary, no async runtime, no GUI framework.
 
 - Repo: `jagonmo/lite-launcher` (GitHub). Default branch `main`.
-- Language of the project: **Spanish**. Code comments, doc comments, test names, README,
-  commit messages, branch names and PR text are all in Spanish. Keep it that way. The UI
-  itself is bilingual (`src/i18n.rs`).
-- User-facing docs: `README.md`. Developer docs: `docs/ARQUITECTURA.md` (how it works) and
-  `docs/DESARROLLO.md` (build, test, screenshots, release).
+- Language of the project: **English**. Code comments, doc comments, test names, README, docs,
+  commit messages, branch names and PR text are all in English. Keep it that way. The UI
+  itself is bilingual (`src/i18n.rs`, English and Spanish).
+- User-facing docs: `README.md`. Developer docs: `docs/ARCHITECTURE.md` (how it works) and
+  `docs/DEVELOPMENT.md` (build, test, screenshots, release).
 
 ## Commands
 
@@ -47,7 +47,7 @@ Game Mode behavior on or off).
   so never quit or restart it (`steam://exit`, `steam -shutdown`, killing `steam`) and don't
   open Big Picture. Store icons are hidden in Game Mode for that reason. Still untested on a
   Deck: launching Steam games from inside the shortcut, returning to LiteLauncher, and SDL
-  focus events under gamescope (see README "Usarlo en SteamOS").
+  focus events under gamescope (see README "Using it on SteamOS").
 - **macOS** is not a target, but the non-Windows code path compiles with Homebrew SDL2
   (`brew install sdl2`; may need `LIBRARY_PATH=$(brew --prefix)/lib`). Steam/Epic scanning,
   Wi-Fi/Bluetooth status and fonts are Linux-oriented there, so use `--demo` and
@@ -75,7 +75,7 @@ src/input.rs           Detect Xbox / PlayStation / Nintendo / generic / keyboard
 src/settings.rs        settings.json   ·  src/state.rs  state.json (last played)
 src/i18n.rs            `Strings` struct with EN and ES constants
 src/platform.rs        Everything OS-specific: Steam roots, launching, config dir, fonts
-assets/                PNG icons, icon.ico, latido.wav — embedded with include_bytes!
+assets/                PNG icons, icon.ico, heartbeat.wav, wallpapers/ — embedded with include_bytes!
 ```
 
 ## Invariants — don't break these
@@ -94,7 +94,7 @@ assets/                PNG icons, icon.ico, latido.wav — embedded with include
 - Caches are keyed by strings (`"{Kind:?}:{id}:{w}x{h}"`, text `"{s}|{px}|{bold}|{wrap}"`);
   size is part of the key, so resizing naturally re-requests art.
 - **Layout is designed at 1920×1080 and scaled** by `Lay::sc`. Use `* sc` for every size;
-  the test `disposicion_cabe_en_pantallas_comunes` guards common resolutions.
+  the test `layout_fits_common_screens` guards common resolutions.
 - **User files are sacred.** `settings::save_to` merges into the existing JSON to keep unknown
   keys; `custom::add` refuses to overwrite a `games.json` that doesn't parse. Keep both behaviors.
 - Config dir: portable mode wins (a `games.json` next to the exe), else `%APPDATA%\LiteLauncher`
@@ -113,20 +113,20 @@ assets/                PNG icons, icon.ico, latido.wav — embedded with include
 
 ## Conventions
 
-- Tests live in `#[cfg(test)] mod tests` at the bottom of each file, named in Spanish
-  (`fn entradas_variadas()`), and test pure functions (parsers, layout math, color math).
+- Tests live in `#[cfg(test)] mod tests` at the bottom of each file, named in English
+  (`fn mixed_entries()`), and test pure functions (parsers, layout math, color math).
   Code touching SDL or the filesystem is split so the parsing part is testable
   (`parse` vs `load`, `load_from(path)` vs `load()`, `parse_netsh(text)`). File tests write
   under `std::env::temp_dir()` with the PID in the name and clean up.
 - New user-visible text: add a field to `i18n::Strings` and fill **both** `EN` and `ES`.
   Templates use a single `{}` filled with `i18n::fill`.
 - New setting: field in `Settings` + `Default` + `to_json` + `parse` (with default fallback),
-  then an item in `settings_view.rs`, a README "Ajustes" entry and the JSON example there.
-- Commits: Spanish, imperative-ish title describing the user-visible change
-  ("Fondos de pantalla propios (fijos y animados) y …"), blank line, `- ` bullets explaining
-  what and why. One feature branch per PR with a short Spanish name (`fondos`, `tiendas`,
-  `steam-silencioso`), merged into `main` by PR.
-- Update `README.md` (Spanish) whenever controls, flags, settings, file formats or platforms change.
+  then an item in `settings_view.rs`, a README "Settings" entry and the JSON example there.
+- Commits: English, imperative-ish title describing the user-visible change
+  ("Add custom wallpapers (still and animated) and …"), blank line, `- ` bullets explaining
+  what and why. One feature branch per PR with a short English name (`wallpapers`, `stores`,
+  `steam-silent`), merged into `main` by PR. (Commits before December 2026 are in Spanish.)
+- Update `README.md` (English) whenever controls, flags, settings, file formats or platforms change.
 
 ## Project skills
 

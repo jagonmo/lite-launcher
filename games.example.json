@@ -6,12 +6,12 @@
       "platform": "App"
     },
     {
-      "name": "Mi juego",
-      "path": "D:\\Juegos\\MiJuego\\juego.exe",
+      "name": "My game",
+      "path": "D:\\Games\\MyGame\\game.exe",
       "args": ["-windowed", "-nointro"]
     },
     {
-      "name": "Emulador",
+      "name": "Emulator",
       "path": "D:\\Emus\\emu.lnk"
     },
     {

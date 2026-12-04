@@ -2,7 +2,7 @@
 name = "litelauncher"
 version = "0.1.0"
 edition = "2021"
-description = "Launcher ligero a pantalla completa para jugar con control (Steam, Epic)"
+description = "Lightweight full-screen launcher for playing with a controller (Steam, Epic)"
 rust-version = "1.75"
 
 [dependencies]
@@ -12,17 +12,17 @@ sys-locale = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
-# En Windows SDL2 se compila dentro del ejecutable: un solo .exe sin DLLs.
+# On Windows SDL2 is compiled into the executable: a single .exe with no DLLs.
 [target.'cfg(windows)'.dependencies]
 sdl2 = { version = "=0.38.0", features = ["unsafe_textures", "bundled", "static-link"] }
 winreg = "0.56"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Devices_Bluetooth", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
-# Ícono del .exe (barra de tareas, Explorador).
+# .exe icon (taskbar, Explorer).
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
-# En Linux se usa el SDL2 del sistema (SteamOS y la mayoría de distros ya lo traen).
+# On Linux the system SDL2 is used (SteamOS and most distros already ship it).
 [target.'cfg(not(windows))'.dependencies]
 sdl2 = { version = "=0.38.0", features = ["unsafe_textures"] }
 

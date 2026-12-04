@@ -1,5 +1,5 @@
-//! Lectura de bibliotecas instaladas directamente desde disco/registro,
-//! sin abrir ningún launcher, más los juegos/apps que agregue el usuario.
+//! Reads installed libraries straight from disk/registry,
+//! without opening any launcher, plus the games/apps the user adds.
 
 pub mod custom;
 pub mod epic;
@@ -9,12 +9,12 @@ pub mod vdf;
 use std::fmt;
 use std::path::PathBuf;
 
-/// Cómo se abre un juego.
+/// How a game is opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Launch {
-    /// URI con protocolo propio (p. ej. `steam://rungameid/620`).
+    /// URI with its own protocol (e.g. `steam://rungameid/620`).
     Uri(String),
-    /// Ejecutable, acceso directo o comando en el PATH (p. ej. `flatpak`).
+    /// Executable, shortcut or command on the PATH (e.g. `flatpak`).
     Exec {
         program: String,
         args: Vec<String>,
@@ -32,33 +32,33 @@ impl fmt::Display for Launch {
     }
 }
 
-/// Arte disponible en disco (lo que exista; lo que falte se dibuja con un respaldo).
+/// Art available on disk (whatever exists; anything missing is drawn with a fallback).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Art {
-    /// Portada vertical (600×900 en Steam).
+    /// Vertical cover (600×900 on Steam).
     pub cover: Option<PathBuf>,
-    /// Arte ancho de fondo (hero).
+    /// Wide background art (hero).
     pub hero: Option<PathBuf>,
-    /// Logo del título con transparencia.
+    /// Title logo with transparency.
     pub logo: Option<PathBuf>,
 }
 
-/// Un juego (o app) sin importar la plataforma.
+/// A game (or app), whatever the platform.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Game {
-    /// Identificador estable: "steam:620", "epic:Dove", "pc:<ruta>".
+    /// Stable identifier: "steam:620", "epic:Dove", "pc:<path>".
     pub id: String,
     pub name: String,
-    /// Etiqueta que se muestra: "Steam", "Epic", "PC", o la que el usuario ponga.
+    /// Label shown: "Steam", "Epic", "PC", or whatever the user sets.
     pub platform: String,
     pub launch: Launch,
     pub art: Art,
-    /// Última vez jugado (segundos Unix; 0 = nunca o desconocido).
+    /// Last played (Unix seconds; 0 = never or unknown).
     pub last_played: i64,
 }
 
-/// Todas las fuentes, ordenado por nombre. Las fechas de "jugado" combinan lo que reporta
-/// la plataforma con lo que LiteLauncher registró al lanzar.
+/// Every source, sorted by name. "Played" dates combine what the platform
+/// reports with what LiteLauncher recorded when launching.
 pub fn scan_all() -> Vec<Game> {
     let mut all = steam::scan(&crate::platform::steam_roots());
     all.extend(epic::scan());
@@ -73,8 +73,8 @@ pub fn scan_all() -> Vec<Game> {
     all
 }
 
-/// En Windows, un juego de Steam se lanza con `steam.exe -silent -applaunch <id>`: si Steam no
-/// estaba abierto arranca solo en la bandeja, sin ventana ni Big Picture. `None` si no aplica.
+/// On Windows, a Steam game is launched with `steam.exe -silent -applaunch <id>`: if Steam was
+/// not running it starts in the tray only, with no window or Big Picture. `None` if not applicable.
 #[cfg(windows)]
 fn steam_silent(uri: &str) -> Option<bool> {
     let id = steam_appid(uri)?;
@@ -100,11 +100,11 @@ fn steam_silent(_uri: &str) -> Option<bool> {
     None
 }
 
-/// `steam://rungameid/620` → `620` (solo appids numéricos de Steam).
+/// `steam://rungameid/620` → `620` (numeric Steam appids only).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn steam_appid(uri: &str) -> Option<&str> {
     let id = uri.strip_prefix("steam://rungameid/")?;
-    // Los accesos "no Steam" usan ids de 64 bits, que -applaunch no acepta.
+    // "Non-Steam" shortcuts use 64-bit ids, which -applaunch does not accept.
     id.parse::<u32>().ok().map(|_| id)
 }
 
@@ -126,7 +126,7 @@ pub fn launch(game: &Game) -> bool {
 #[cfg(test)]
 mod launch_tests {
     #[test]
-    fn appid_de_steam() {
+    fn steam_appid_parsing() {
         assert_eq!(super::steam_appid("steam://rungameid/620"), Some("620"));
         assert_eq!(super::steam_appid("steam://rungameid/"), None);
         assert_eq!(

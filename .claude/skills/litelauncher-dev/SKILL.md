@@ -5,7 +5,7 @@ description: Build, run and visually check LiteLauncher (Rust + SDL2 controller 
 
 # Run and look at LiteLauncher
 
-Background: `CLAUDE.md` (invariants) and `docs/DESARROLLO.md` (full flag table).
+Background: `CLAUDE.md` (invariants) and `docs/DEVELOPMENT.md` (full flag table).
 
 ## 1. Build
 

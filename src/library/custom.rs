@@ -1,14 +1,14 @@
-//! Juegos y apps agregados a mano en `games.json`.
+//! Games and apps added by hand in `games.json`.
 //!
 //! ```json
 //! { "games": [
 //!   { "name": "Moonlight", "path": "C:\\Program Files\\Moonlight Game Streaming\\Moonlight.exe" },
 //!   { "name": "Cartridges", "path": "flatpak", "args": ["run", "page.kramo.Cartridges"], "platform": "App" },
-//!   { "path": "D:\\Juegos\\MiJuego\\juego.exe", "workdir": "D:\\Juegos\\MiJuego" }
+//!   { "path": "D:\\Games\\MyGame\\game.exe", "workdir": "D:\\Games\\MyGame" }
 //! ] }
 //! ```
-//! `name` es opcional (se usa el nombre del archivo), igual que `args`, `workdir` y
-//! `platform` (por defecto "PC"). Si `path` contiene `://` se trata como URI.
+//! `name` is optional (the file name is used), as are `args`, `workdir` and
+//! `platform` (default "PC"). If `path` contains `://` it is treated as a URI.
 
 use super::{Art, Game, Launch};
 use serde_json::{json, Value};
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 pub const DEFAULT_PLATFORM: &str = "PC";
 
-/// Nombre legible a partir de una ruta: `C:\Juegos\Hollow Knight.exe` -> `Hollow Knight`.
+/// Readable name from a path: `C:\Games\Hollow Knight.exe` -> `Hollow Knight`.
 pub fn name_from_path(path: &str) -> String {
     let p = Path::new(path);
     p.file_stem()
@@ -49,7 +49,7 @@ fn entry_to_game(e: &Value) -> Option<Game> {
     let launch = if path.contains("://") {
         Launch::Uri(path.to_string())
     } else {
-        // "args": ["--a", "b c"]  (recomendado)  o  "args": "--a --b"  (se separa por espacios)
+        // "args": ["--a", "b c"]  (recommended)  or  "args": "--a --b"  (split on spaces)
         let args = match e.get("args") {
             Some(Value::Array(a)) => a
                 .iter()
@@ -69,7 +69,7 @@ fn entry_to_game(e: &Value) -> Option<Game> {
             workdir,
         }
     };
-    // Arte opcional: "cover", "hero", "logo" (rutas a imágenes JPG/PNG).
+    // Optional art: "cover", "hero", "logo" (paths to JPG/PNG images).
     let img = |k: &str| {
         e.get(k)
             .and_then(Value::as_str)
@@ -92,7 +92,7 @@ fn entry_to_game(e: &Value) -> Option<Game> {
     })
 }
 
-/// Acepta `{ "games": [...] }` o directamente `[...]`. Entradas inválidas se ignoran.
+/// Accepts `{ "games": [...] }` or a bare `[...]`. Invalid entries are ignored.
 pub fn parse(json: &str) -> Vec<Game> {
     let Ok(v) = serde_json::from_str::<Value>(json) else {
         return Vec::new();
@@ -107,22 +107,22 @@ pub fn parse(json: &str) -> Vec<Game> {
     list.iter().filter_map(entry_to_game).collect()
 }
 
-/// Lee el archivo si existe; si no existe o está mal, no hay juegos manuales.
+/// Reads the file if it exists; if it is missing or broken, there are no manual games.
 pub fn load(config: &Path) -> Vec<Game> {
     fs::read_to_string(config)
         .map(|t| parse(&t))
         .unwrap_or_default()
 }
 
-/// Agrega una entrada (sin duplicar rutas) y guarda. Devuelve el nombre agregado.
+/// Adds an entry (without duplicating paths) and saves. Returns the added name.
 pub fn add(config: &Path, path: &str, name: Option<&str>) -> Result<String, String> {
     let path = path.trim();
     if path.is_empty() {
-        return Err("ruta vacía".into());
+        return Err("empty path".into());
     }
     let mut root: Value = match fs::read_to_string(config) {
         Ok(t) => serde_json::from_str(&t)
-            .map_err(|e| format!("{} no es JSON válido: {e}", config.display()))?,
+            .map_err(|e| format!("{} is not valid JSON: {e}", config.display()))?,
         Err(_) => json!({ "games": [] }),
     };
     if root.is_array() {
@@ -134,7 +134,7 @@ pub fn add(config: &Path, path: &str, name: Option<&str>) -> Result<String, Stri
         .entry("games")
         .or_insert_with(|| json!([]))
         .as_array_mut()
-        .ok_or("\"games\" debe ser una lista")?;
+        .ok_or("\"games\" must be a list")?;
 
     let name = name
         .map(str::trim)
@@ -145,7 +145,7 @@ pub fn add(config: &Path, path: &str, name: Option<&str>) -> Result<String, Stri
         .iter()
         .any(|g| g.get("path").and_then(Value::as_str) == Some(path))
     {
-        return Ok(name); // ya estaba
+        return Ok(name); // already there
     }
     games.push(json!({ "name": name, "path": path }));
 
@@ -162,14 +162,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn entradas_variadas() {
+    fn mixed_entries() {
         let g = parse(
             r#"{ "games": [
                 { "name": "Moonlight", "path": "C:\\Apps\\Moonlight.exe" },
                 { "name": "Cartridges", "path": "flatpak", "args": ["run", "page.kramo.Cartridges"], "platform": "App" },
-                { "path": "/opt/juegos/Mi Juego.x86_64", "args": "--fullscreen --vsync", "workdir": "/opt/juegos" },
+                { "path": "/opt/games/My Game.x86_64", "args": "--fullscreen --vsync", "workdir": "/opt/games" },
                 { "name": "Steam BP", "path": "steam://open/bigpicture" },
-                { "name": "sin ruta" },
+                { "name": "no path" },
                 "basura"
             ] }"#,
         );
@@ -184,37 +184,37 @@ mod tests {
             }
         );
         assert_eq!(g[1].platform, "App");
-        assert_eq!(g[2].name, "Mi Juego");
+        assert_eq!(g[2].name, "My Game");
         assert_eq!(
             g[2].launch,
             Launch::Exec {
-                program: "/opt/juegos/Mi Juego.x86_64".into(),
+                program: "/opt/games/My Game.x86_64".into(),
                 args: vec!["--fullscreen".into(), "--vsync".into()],
-                workdir: Some(PathBuf::from("/opt/juegos"))
+                workdir: Some(PathBuf::from("/opt/games"))
             }
         );
         assert_eq!(g[3].launch, Launch::Uri("steam://open/bigpicture".into()));
     }
 
     #[test]
-    fn lista_directa_y_json_invalido() {
+    fn bare_list_and_invalid_json() {
         assert_eq!(parse(r#"[ { "path": "x.exe" } ]"#)[0].name, "x");
-        assert!(parse("{ no es json").is_empty());
+        assert!(parse("{ not json").is_empty());
         assert!(parse(r#"{ "otra": 1 }"#).is_empty());
     }
 
     #[test]
-    fn agregar_crea_archivo_y_no_duplica() {
+    fn add_creates_file_and_does_not_duplicate() {
         let dir = std::env::temp_dir().join(format!("ll_custom_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let cfg = dir.join("sub").join("games.json");
 
-        assert_eq!(add(&cfg, "/juegos/Celeste.exe", None).unwrap(), "Celeste");
+        assert_eq!(add(&cfg, "/games/Celeste.exe", None).unwrap(), "Celeste");
         assert_eq!(
             add(&cfg, "/apps/moonlight", Some("Moonlight")).unwrap(),
             "Moonlight"
         );
-        add(&cfg, "/juegos/Celeste.exe", None).unwrap(); // repetido
+        add(&cfg, "/games/Celeste.exe", None).unwrap(); // repeated
         let games = load(&cfg);
         assert_eq!(
             games.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(),
@@ -222,7 +222,7 @@ mod tests {
         );
 
         fs::write(&cfg, "{ roto").unwrap();
-        assert!(add(&cfg, "/x", None).is_err()); // no pisa un archivo que el usuario rompió
+        assert!(add(&cfg, "/x", None).is_err()); // does not overwrite a file the user broke
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1,4 +1,4 @@
-//! Todo lo que depende del sistema operativo vive aquí.
+//! Everything that depends on the operating system lives here.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -32,7 +32,7 @@ pub fn steam_roots() -> Vec<PathBuf> {
         home.join(".local/share/Steam"),
         home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"), // Flatpak
     ];
-    // ~/.steam/steam suele ser un enlace a ~/.local/share/Steam: deduplicar por ruta real.
+    // ~/.steam/steam is usually a link to ~/.local/share/Steam: dedupe by real path.
     let mut seen = std::collections::HashSet::new();
     candidates
         .into_iter()
@@ -41,9 +41,9 @@ pub fn steam_roots() -> Vec<PathBuf> {
         .collect()
 }
 
-// ------------------------------------------------------------ ejecutar cosas
+// ------------------------------------------------------------ running things
 
-/// Lanza un proceso sin esperarlo; un hilo lo recoge al terminar para no dejar zombis.
+/// Starts a process without waiting; a thread reaps it when it ends so no zombies are left.
 fn spawn_detached(mut cmd: Command) -> std::io::Result<()> {
     let mut child = cmd.spawn()?;
     std::thread::spawn(move || {
@@ -52,7 +52,7 @@ fn spawn_detached(mut cmd: Command) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Carpeta de trabajo: la indicada, o la del propio ejecutable si es una ruta.
+/// Working directory: the given one, or the executable's own folder if it is a path.
 fn workdir_for(program: &str, workdir: Option<&Path>) -> Option<PathBuf> {
     if let Some(d) = workdir {
         return Some(d.to_path_buf());
@@ -61,11 +61,11 @@ fn workdir_for(program: &str, workdir: Option<&Path>) -> Option<PathBuf> {
     if p.is_absolute() {
         p.parent().map(Path::to_path_buf)
     } else {
-        None // comando del PATH (p. ej. "flatpak"): carpeta actual
+        None // command on the PATH (e.g. "flatpak"): current directory
     }
 }
 
-/// Abre un URI (steam://, com.epicgames.launcher://) con el programa asociado, sin mostrar consola.
+/// Opens a URI (steam://, com.epicgames.launcher://) with the associated program, without a console.
 pub fn open_uri(uri: &str) -> bool {
     spawn_detached(uri_command(uri)).is_ok()
 }
@@ -89,7 +89,7 @@ fn uri_command(uri: &str) -> Command {
     c
 }
 
-/// Ejecuta un programa, acceso directo o comando agregado por el usuario.
+/// Runs a program, shortcut or command added by the user.
 #[cfg(windows)]
 pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bool {
     use std::os::windows::process::CommandExt;
@@ -108,12 +108,12 @@ pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bo
         }
         match spawn_detached(c) {
             Ok(()) => return true,
-            // Pide administrador: abrirlo por el shell para que Windows muestre el aviso de UAC.
+            // Needs admin: open it through the shell so Windows shows the UAC prompt.
             Err(e) if e.raw_os_error() == Some(ERROR_ELEVATION_REQUIRED) => {}
             Err(_) => return false,
         }
     }
-    // `start` usa ShellExecute: abre accesos directos, .bat y programas que piden administrador.
+    // `start` uses ShellExecute: opens shortcuts, .bat files and programs that need admin.
     let mut c = Command::new("cmd");
     c.args(["/C", "start", ""])
         .arg(program)
@@ -125,7 +125,7 @@ pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bo
     spawn_detached(c).is_ok()
 }
 
-/// Ejecuta un programa, AppImage, script o comando del PATH agregado por el usuario.
+/// Runs a program, AppImage, script or PATH command added by the user.
 #[cfg(not(windows))]
 pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bool {
     use std::os::unix::fs::PermissionsExt;
@@ -135,7 +135,7 @@ pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bo
             .map(|m| m.permissions().mode() & 0o111 == 0)
             .unwrap_or(false);
     if not_executable {
-        // Un archivo sin permiso de ejecución: abrirlo con la app asociada.
+        // A file without execute permission: open it with the associated app.
         let mut c = Command::new("xdg-open");
         c.arg(program);
         return spawn_detached(c).is_ok();
@@ -148,17 +148,17 @@ pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bo
     spawn_detached(c).is_ok()
 }
 
-// --------------------------------------------------------------- Modo Juego
+// ---------------------------------------------------------------- Game Mode
 
-/// Si corremos dentro del Modo Juego de SteamOS (o cualquier sesión de gamescope, como la de
-/// Bazzite o ChimeraOS). Ahí Steam es la interfaz del sistema: cerrarlo termina la sesión.
-/// `LITELAUNCHER_GAMEMODE=1` / `=0` lo fuerza (útil para probar).
-#[cfg_attr(windows, allow(dead_code))] // en Windows no hay Modo Juego
+/// Whether we run inside SteamOS Game Mode (or any gamescope session, such as Bazzite's or
+/// ChimeraOS's). There Steam is the system shell: closing it ends the session.
+/// `LITELAUNCHER_GAMEMODE=1` / `=0` forces it (useful for testing).
+#[cfg_attr(windows, allow(dead_code))] // there is no Game Mode on Windows
 pub fn game_mode() -> bool {
     game_mode_from(|k| std::env::var(k).ok())
 }
 
-/// `game_mode` a partir de una función que lee variables de entorno (para las pruebas).
+/// `game_mode` from a function that reads environment variables (for the tests).
 #[cfg_attr(windows, allow(dead_code))]
 pub fn game_mode_from(var: impl Fn(&str) -> Option<String>) -> bool {
     match var("LITELAUNCHER_GAMEMODE").as_deref().map(str::trim) {
@@ -174,10 +174,10 @@ pub fn game_mode_from(var: impl Fn(&str) -> Option<String>) -> bool {
     desktop_is_gamescope || gamescope_display
 }
 
-// ----------------------------------------------------------- configuración
+// ----------------------------------------------------------- configuration
 
-/// `games.json`: junto al ejecutable si ya existe ahí (modo portátil); si no, en la carpeta
-/// de configuración del usuario. `LITELAUNCHER_CONFIG` permite indicar otra ruta.
+/// `games.json`: next to the executable if it already exists there (portable mode); otherwise in
+/// the user's config folder. `LITELAUNCHER_CONFIG` lets you point to another path.
 pub fn config_file() -> PathBuf {
     if let Some(p) = std::env::var_os("LITELAUNCHER_CONFIG") {
         return PathBuf::from(p);
@@ -194,7 +194,7 @@ pub fn config_file() -> PathBuf {
     config_dir().join("games.json")
 }
 
-/// Carpeta donde viven games.json, settings.json y state.json.
+/// Folder where games.json, settings.json and state.json live.
 pub fn config_dir_in_use() -> PathBuf {
     config_file()
         .parent()
@@ -222,9 +222,9 @@ fn config_dir() -> PathBuf {
         .join("litelauncher")
 }
 
-// ----------------------------------------------------------------- fuentes
+// ----------------------------------------------------------------- fonts
 
-/// Rutas candidatas de fuentes del sistema (la variable LITELAUNCHER_FONT tiene prioridad).
+/// Candidate system font paths (the LITELAUNCHER_FONT variable takes priority).
 pub fn font_candidates(bold: bool) -> Vec<PathBuf> {
     let mut v = Vec::new();
     let var = if bold {
@@ -290,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn detecta_modo_juego() {
+    fn detects_game_mode() {
         assert!(!game_mode_from(env(&[])));
         assert!(!game_mode_from(env(&[("XDG_CURRENT_DESKTOP", "KDE")])));
         assert!(game_mode_from(env(&[("XDG_CURRENT_DESKTOP", "gamescope")])));
@@ -306,13 +306,13 @@ mod tests {
     }
 
     #[test]
-    fn modo_juego_forzado() {
+    fn forced_game_mode() {
         let gs = ("XDG_CURRENT_DESKTOP", "gamescope");
         assert!(!game_mode_from(env(&[gs, ("LITELAUNCHER_GAMEMODE", "0")])));
         assert!(game_mode_from(env(&[("LITELAUNCHER_GAMEMODE", "1")])));
         assert!(game_mode_from(env(&[
             gs,
-            ("LITELAUNCHER_GAMEMODE", "otro")
+            ("LITELAUNCHER_GAMEMODE", "other")
         ])));
     }
 }

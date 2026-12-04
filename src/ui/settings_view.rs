@@ -1,20 +1,20 @@
-//! Pantalla de Ajustes: Apariencia, Fondo de pantalla, Idioma y Acerca de.
-//! Cada cambio se aplica al momento y se guarda en `settings.json`.
+//! Settings screen: Appearance, Wallpaper, Language and About.
+//! Every change applies immediately and is saved to `settings.json`.
 
 use super::*;
 use crate::settings::{self, LangPref};
 use crate::wallpaper;
 
-/// Colores de acento predefinidos.
+/// Preset accent colors.
 pub(super) const PRESETS: [Rgb; 8] = [
-    (90, 170, 255),  // azul
-    (40, 200, 220),  // cian
-    (70, 200, 120),  // verde
-    (240, 196, 40),  // amarillo
-    (255, 150, 70),  // naranja
-    (240, 84, 84),   // rojo
-    (255, 110, 170), // rosa
-    (165, 110, 255), // morado
+    (90, 170, 255),  // blue
+    (40, 200, 220),  // cyan
+    (70, 200, 120),  // green
+    (240, 196, 40),  // yellow
+    (255, 150, 70),  // orange
+    (240, 84, 84),   // red
+    (255, 110, 170), // pink
+    (165, 110, 255), // purple
 ];
 
 const SECTIONS: usize = 4;
@@ -67,7 +67,7 @@ fn item_h(it: Item) -> f32 {
     }
 }
 
-/// Índice del color predefinido más parecido (por tono) al acento actual.
+/// Index of the preset color closest (by hue) to the current accent.
 fn nearest_preset(c: Rgb) -> usize {
     if let Some(i) = PRESETS.iter().position(|&p| p == c) {
         return i;
@@ -96,9 +96,9 @@ impl App {
         }
     }
 
-    /// Guarda y aplica lo que dependa de los ajustes (idioma, hora).
+    /// Saves and applies whatever depends on the settings (language, time).
     fn apply_settings(&mut self) {
-        // Sin íconos de tiendas, el foco no puede quedarse en uno.
+        // Without store icons, focus cannot stay on one.
         if !self.settings.show_stores && matches!(self.focus, Some(Focus::Store(_))) {
             self.focus = (!self.games.is_empty()).then_some(Focus::Feature);
         }
@@ -114,8 +114,8 @@ impl App {
         self.dirty = true;
     }
 
-    /// Cambia el valor de una opción hacia la izquierda (-1) o la derecha (+1).
-    /// Devuelve false si la opción no se ajusta con izquierda/derecha.
+    /// Changes an option's value towards the left (-1) or right (+1).
+    /// Returns false if the option is not adjusted with left/right.
     fn adjust(&mut self, it: Item, dir: i32) -> bool {
         match it {
             Item::Accent => {
@@ -144,7 +144,7 @@ impl App {
         true
     }
 
-    /// Pasa al fondo anterior/siguiente: "" (portada del juego) y luego los archivos.
+    /// Moves to the previous/next wallpaper: "" (game art), then the built-in ones and the files.
     fn cycle_wallpaper(&mut self, dir: i32) {
         self.walls = wallpaper::list();
         let mut opts = vec![String::new()];
@@ -162,14 +162,14 @@ impl App {
     fn set_sync(&mut self, on: bool) -> bool {
         self.settings.accent_sync = on;
         if on {
-            // Tomar el color del fondo actual ya mismo.
+            // Take the color from the current wallpaper right away.
             self.load_wallpaper();
         }
         self.apply_settings();
         true
     }
 
-    /// Botón A / Enter / clic sobre una opción.
+    /// A button / Enter / click on an option.
     fn activate(&mut self, it: Item) {
         match it {
             Item::Accent => {
@@ -212,7 +212,7 @@ impl App {
             (Some(i), Dir::Left | Dir::Right) => {
                 let dir = if d == Dir::Right { 1 } else { -1 };
                 if !self.adjust(list[i], dir) && d == Dir::Left {
-                    self.set_item = None; // opciones sin valor: izquierda vuelve a las secciones
+                    self.set_item = None; // options without a value: left goes back to the sections
                 }
             }
             _ => return,
@@ -258,7 +258,7 @@ impl App {
         }
     }
 
-    /// `frac`: posición horizontal del clic dentro de la zona (0..1), para la barra de tono.
+    /// `frac`: horizontal click position inside the area (0..1), for the hue bar.
     pub(super) fn settings_click(&mut self, h: Hit, frac: f32) {
         match h {
             Hit::Section(k) => {
@@ -286,7 +286,7 @@ impl App {
         self.dirty = true;
     }
 
-    // ------------------------------------------------------------------ dibujo
+    // ------------------------------------------------------------------ drawing
 
     pub(super) fn draw_settings(&mut self, l: &Lay) {
         let sc = l.sc;
@@ -295,10 +295,10 @@ impl App {
         let p = clamp01(self.set_since.elapsed().as_secs_f32() / 0.18);
         if p < 1.0 {
             self.animating = true;
-            self.anim_reason = "ajustes";
+            self.anim_reason = "settings";
         }
 
-        // Paneles.
+        // Panels.
         let nav_w = 380.0 * sc;
         fill(&mut self.canvas, 0.0, 0.0, nav_w, l.h, PANEL_BG, 0.95 * p);
         fill(&mut self.canvas, nav_w, 0.0, l.w - nav_w, l.h, BG, 0.6 * p);
@@ -313,7 +313,7 @@ impl App {
             p,
         );
 
-        // Secciones.
+        // Sections.
         for k in 0..SECTIONS {
             let (x, y, w, h) = (
                 24.0 * sc,
@@ -364,7 +364,7 @@ impl App {
             self.hits.push((Hit::Section(k), (x, y, w, h)));
         }
 
-        // Contenido de la sección.
+        // Section content.
         let x0 = nav_w + 60.0 * sc;
         let row_w = l.w - x0 - 64.0 * sc;
         let title = self.section_name(self.set_sec);
@@ -664,7 +664,7 @@ impl App {
             .push((Hit::Hue, (bx, by - 18.0 * sc, bw, bh + 36.0 * sc)));
     }
 
-    /// Interruptor; `right`/`cy` = borde derecho y centro vertical.
+    /// Toggle switch; `right`/`cy` = right edge and vertical center.
     fn draw_toggle(&mut self, right: f32, cy: f32, on: bool, sc: f32, p: f32) {
         let (w, h) = ((84.0 * sc).round(), (46.0 * sc).round());
         let (x, y) = (right - w, cy - h / 2.0);
@@ -686,7 +686,7 @@ impl App {
     fn draw_about(&mut self, x: f32, y: f32, w: f32, sc: f32, p: f32) {
         let s = self.s;
         let mut y = y;
-        // Pluma en el color de acento.
+        // Feather in the accent color.
         let fs = 120.0 * sc;
         let acc = self.settings.accent;
         let feather = &mut self.icons.feather;
@@ -714,7 +714,7 @@ impl App {
     }
 }
 
-/// Abre una carpeta en el explorador de archivos.
+/// Opens a folder in the file manager.
 fn open_folder(dir: &std::path::Path) {
     #[cfg(windows)]
     {
@@ -731,15 +731,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preset_mas_cercano() {
+    fn nearest_preset_color() {
         assert_eq!(nearest_preset((90, 170, 255)), 0);
         assert_eq!(nearest_preset((255, 110, 170)), 6);
-        assert_eq!(nearest_preset((0, 255, 0)), 2); // verde puro -> verde
-        assert_eq!(nearest_preset((250, 90, 90)), 5); // casi rojo -> rojo
+        assert_eq!(nearest_preset((0, 255, 0)), 2); // pure green -> green
+        assert_eq!(nearest_preset((250, 90, 90)), 5); // almost red -> red
     }
 
     #[test]
-    fn secciones() {
+    fn sections() {
         assert_eq!(items(0).len(), 6);
         assert_eq!(items(1).len(), 3);
         assert_eq!(items(2).len(), 3);

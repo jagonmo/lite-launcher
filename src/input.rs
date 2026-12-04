@@ -1,21 +1,21 @@
-//! Qué dispositivo se está usando, para mostrar en pantalla los botones que coinciden
-//! con el control (Xbox, PlayStation, Nintendo, otro) o con teclado y ratón.
+//! Which device is in use, so the on-screen buttons match the controller
+//! (Xbox, PlayStation, Nintendo, other) or keyboard and mouse.
 
 use sdl2::sys::SDL_GameControllerType as T;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum InputKind {
-    /// Xbox y compatibles XInput (incluye el control integrado de la ROG Ally).
+    /// Xbox and XInput-compatible (includes the ROG Ally's built-in controller).
     Xbox,
     PlayStation,
-    /// Switch Pro / Joy-Con: el botón de abajo se llama B y el de arriba X.
+    /// Switch Pro / Joy-Con: the bottom button is called B and the top one X.
     Nintendo,
-    /// Otro control: letras neutras.
+    /// Other controller: neutral letters.
     Generic,
     Keyboard,
 }
 
-/// Respaldo por nombre (algunos controles llegan como "desconocido").
+/// Fallback by name (some controllers report as "unknown").
 pub fn from_name(name: &str) -> InputKind {
     let n = name.to_lowercase();
     let has = |k: &str| n.contains(k);
@@ -51,9 +51,9 @@ pub fn from_type(t: T, name: &str) -> InputKind {
     }
 }
 
-/// Tipo del control conectado en `device_index` (índice de SDL al momento de conectarse).
+/// Type of the controller connected at `device_index` (SDL index at connection time).
 pub fn for_device(device_index: u32, name: &str) -> InputKind {
-    // SAFETY: solo consulta el tipo de un índice; SDL devuelve UNKNOWN si no es válido.
+    // SAFETY: only queries the type of an index; SDL returns UNKNOWN if it is not valid.
     let t = unsafe { sdl2::sys::SDL_GameControllerTypeForIndex(device_index as i32) };
     from_type(t, name)
 }
@@ -63,7 +63,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn por_nombre() {
+    fn by_name() {
         assert_eq!(
             from_name("DualSense Wireless Controller"),
             InputKind::PlayStation
@@ -80,7 +80,7 @@ mod tests {
     }
 
     #[test]
-    fn por_tipo_con_respaldo() {
+    fn by_type_with_fallback() {
         assert_eq!(
             from_type(T::SDL_CONTROLLER_TYPE_PS5, "x"),
             InputKind::PlayStation

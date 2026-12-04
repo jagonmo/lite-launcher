@@ -1,4 +1,4 @@
-//! Texto con fontdue (Rust puro): se rasteriza una vez a RGBA y se sube como textura.
+//! Text with fontdue (pure Rust): rasterized once to RGBA and uploaded as a texture.
 
 use fontdue::layout::{CoordinateSystem, Layout, LayoutSettings, TextStyle, WrapStyle};
 use fontdue::{Font, FontSettings};
@@ -18,7 +18,7 @@ fn load_first(bold: bool) -> Result<Font, String> {
         }
     }
     Err(format!(
-        "No se encontró una fuente{}. Probé:\n{}",
+        "No font found{}. Tried:\n{}",
         if bold { " negrita" } else { "" },
         candidates
             .iter()
@@ -39,11 +39,11 @@ impl Fonts {
 pub struct Raster {
     pub w: u32,
     pub h: u32,
-    /// Píxeles RGBA (R, G, B, A en memoria).
+    /// RGBA pixels (R, G, B, A in memory).
     pub rgba: Vec<u8>,
 }
 
-/// Rasteriza `text` a `px` píxeles; con `wrap` corta en palabras a ese ancho.
+/// Rasterizes `text` at `px` pixels; with `wrap` it breaks on words at that width.
 pub fn render(
     font: &Font,
     text: &str,

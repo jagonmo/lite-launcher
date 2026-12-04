@@ -6,11 +6,11 @@ description: Step-by-step recipes for the common feature changes in LiteLauncher
 # Extending LiteLauncher
 
 Read `CLAUDE.md` "Invariants" first. Every recipe ends with: tests (`litelauncher-test`),
-a screenshot check (`litelauncher-dev`), and a `README.md` update in Spanish.
+a screenshot check (`litelauncher-dev`), and a `README.md` update in English.
 
 ## A new game library source (Heroic, GOG Galaxy, Lutris, itch…)
 
-1. Create `src/library/<fuente>.rs` with a module doc comment (Spanish) saying where it reads.
+1. Create `src/library/<source>.rs` with a module doc comment (English) saying where it reads.
 2. Split it:
    - `pub fn parse_…(text: &str) -> Option<Game>` (or `Vec<Game>`) — pure, tested.
    - `pub fn scan() -> Vec<Game>` — finds files and calls the parser. Return `Vec::new()` on
@@ -27,10 +27,10 @@ a screenshot check (`litelauncher-dev`), and a `README.md` update in Spanish.
 4. OS-specific paths: add a helper in `platform.rs` (like `steam_roots`) with both
    `#[cfg(windows)]` and `#[cfg(not(windows))]` versions; if one side is empty, return `Vec::new()`
    and mark parser-only items `#[cfg_attr(not(windows), allow(dead_code))]` (see `epic.rs`).
-5. Register: `pub mod <fuente>;` in `library/mod.rs` and `all.extend(<fuente>::scan());` in `scan_all()`.
+5. Register: `pub mod <source>;` in `library/mod.rs` and `all.extend(<source>::scan());` in `scan_all()`.
 6. If the platform label is new, check `ui.rs::platform_label` and row ordering.
 7. Tests with real-looking sample manifests inline (`r#"…"#`), including a DLC/incomplete case.
-8. README: the "Plataformas" table (Windows / Linux / Cómo lanza) and the ignored-items sentence.
+8. README: the "Platforms" table (Windows / Linux / How it launches) and the ignored-items sentence.
 
 ## A store shortcut (top bar icon)
 
@@ -43,7 +43,7 @@ Steam out of that path. Icons are pulled from
 
 ## A user setting
 
-1. `settings.rs`: field on `Settings` with a Spanish doc comment, value in `Default`,
+1. `settings.rs`: field on `Settings` with an English doc comment, value in `Default`,
    key in `to_json`, and in `parse` read it with a fallback to the default
    (missing/invalid keys must never fail). Add a case to the tests there.
 2. `i18n.rs`: label string(s) — see below.
@@ -51,7 +51,7 @@ Steam out of that path. Icons are pulled from
    (left/right), `activate` (A/Enter/click) and the drawing code (`draw_toggle` for booleans);
    give it a height in `item_h` if not standard. All changes go through `apply_settings()`.
 4. Use the setting where needed; if it changes what's drawn, set `self.dirty = true`.
-5. README "Ajustes": bullet + the `settings.json` example block.
+5. README "Settings": bullet + the `settings.json` example block.
 6. Screenshot: `--settings <sec>:<item>`.
 
 ## A UI string
@@ -80,7 +80,7 @@ screenshots. README "Controles" table.
 
 ## Anything that animates or waits
 
-- Set `self.animating = true` and `self.anim_reason = "<qué>"` only while it moves; use
+- Set `self.animating = true` and `self.anim_reason = "<what>"` only while it moves; use
   `approach()` for eased values.
 - Timed wakeups go through `App::next_wake()`; work on other threads reports back via a
   channel and calls the `wake` closure (see `refresh_stores`, `art::Loader`).

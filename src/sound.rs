@@ -1,9 +1,9 @@
-//! Sonido del "latido" de la pluma: WAV PCM 16 bit incrustado, reproducido con la cola de
-//! audio de SDL (sin dependencias extra).
+//! Feather "heartbeat" sound: embedded 16-bit PCM WAV, played with SDL's audio
+//! queue (no extra dependencies).
 
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
 
-pub const LATIDO: &[u8] = include_bytes!("../assets/latido.wav");
+pub const HEARTBEAT: &[u8] = include_bytes!("../assets/heartbeat.wav");
 
 pub struct Wav {
     pub rate: i32,
@@ -11,7 +11,7 @@ pub struct Wav {
     pub samples: Vec<i16>,
 }
 
-/// Lector mínimo de WAV PCM 16 bit (busca los bloques `fmt ` y `data`).
+/// Minimal 16-bit PCM WAV reader (looks for the `fmt ` and `data` chunks).
 pub fn parse_wav(b: &[u8]) -> Option<Wav> {
     if b.len() < 12 || &b[0..4] != b"RIFF" || &b[8..12] != b"WAVE" {
         return None;
@@ -45,7 +45,7 @@ pub fn parse_wav(b: &[u8]) -> Option<Wav> {
     None
 }
 
-/// Reproduce el sonido; hay que conservar el valor devuelto mientras suena.
+/// Plays the sound; the returned value must be kept alive while it plays.
 pub fn play(audio: &sdl2::AudioSubsystem, wav: &Wav) -> Option<AudioQueue<i16>> {
     let spec = AudioSpecDesired {
         freq: Some(wav.rate),
@@ -63,18 +63,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn latido_incrustado_es_valido() {
-        let w = parse_wav(LATIDO).expect("wav válido");
+    fn embedded_heartbeat_is_valid() {
+        let w = parse_wav(HEARTBEAT).expect("valid wav");
         assert_eq!((w.rate, w.channels), (32000, 1));
         let secs = w.samples.len() as f32 / w.rate as f32;
         assert!((2.0..2.5).contains(&secs), "dura {secs}s");
-        assert!(w.samples.iter().any(|s| s.unsigned_abs() > 1000)); // no es silencio
+        assert!(w.samples.iter().any(|s| s.unsigned_abs() > 1000)); // not silence
     }
 
     #[test]
-    fn rechaza_basura() {
+    fn rejects_garbage() {
         assert!(parse_wav(b"hola").is_none());
         assert!(parse_wav(b"RIFF\0\0\0\0WAVEdata\x04\0\0\0\x01\x02\x03\x04").is_none());
-        // sin fmt
+        // no fmt
     }
 }
