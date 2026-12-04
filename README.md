@@ -38,22 +38,31 @@ En Linux usa el SDL2 del sistema (`libsdl2-2.0-0` en Debian/Ubuntu; SteamOS ya l
 | Control             | Teclado / ratón        | Acción              |
 |---------------------|------------------------|---------------------|
 | D-pad / stick izq.  | Flechas / rueda        | Moverse             |
-| A (✕ en PlayStation, B en Nintendo) | Enter / clic en la tarjeta enfocada | Jugar |
+| A (✕ en PlayStation, B en Nintendo) | Enter / clic | Jugar · cambiar una opción |
+| B (○ en PlayStation, A en Nintendo) | Esc / Retroceso | Volver |
 | Y (△, X en Nintendo) | F5                    | Volver a escanear   |
-| —                   | clic                   | Enfocar una tarjeta |
-| —                   | Esc                    | Salir (desarrollo)  |
+| Menú / Start (＋ en Nintendo) | Esc en Inicio · engrane ⚙ | Abrir o cerrar Ajustes |
+| —                   | pasar el ratón         | Ilumina la tarjeta u opción como si la eligieras con flechas |
 
-## Ajustes (`settings.json`)
+## Ajustes
 
-Se crea solo junto a `games.json` la primera vez. Por ahora se edita a mano (las pantallas de
-Ajustes llegan en la siguiente versión):
+Desde el engrane ⚙ junto al reloj, el botón Menú/Start o Esc:
+
+- **Apariencia:** color de acento (8 colores o tono personalizado con barra), animación de
+  inicio, sonido del latido y reloj de 24 h / 12 h.
+- **Idioma:** automático (idioma del sistema), español o inglés.
+- **Acerca de:** versión y carpeta de configuración.
+
+Los cambios se aplican al momento y se guardan en `settings.json` (junto a `games.json`), que
+también puedes editar a mano:
 
 ```json
 {
   "accent": "#5AAAFF",
   "boot_animation": true,
   "boot_sound": true,
-  "clock_24h": true
+  "clock_24h": true,
+  "language": "auto"
 }
 ```
 

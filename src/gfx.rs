@@ -185,6 +185,34 @@ pub fn hsv(h: f32, s: f32, v: f32) -> (u8, u8, u8) {
     )
 }
 
+/// (r, g, b) -> (tono 0..360, saturación 0..1, valor 0..1)
+pub fn to_hsv(c: (u8, u8, u8)) -> (f32, f32, f32) {
+    let (r, g, b) = (c.0 as f32 / 255.0, c.1 as f32 / 255.0, c.2 as f32 / 255.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let d = max - min;
+    let h = if d == 0.0 {
+        0.0
+    } else if max == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    (h, if max == 0.0 { 0.0 } else { d / max }, max)
+}
+
+/// Barra con todos los tonos (para el control de tono personalizado).
+pub fn hue_bar(w: u32, h: u32) -> RgbaImage {
+    let mut img = RgbaImage::from_fn(w, h, |x, _| {
+        let (r, g, b) = hsv(x as f32 / w as f32 * 360.0, 0.62, 0.98);
+        image::Rgba([r, g, b, 255])
+    });
+    round_corners(&mut img, h as f32 / 2.0);
+    img
+}
+
 /// "#5AAAFF" -> (90, 170, 255)
 pub fn parse_hex(s: &str) -> Option<(u8, u8, u8)> {
     let s = s.trim().trim_start_matches('#');
@@ -224,5 +252,8 @@ mod tests {
         assert_eq!(parse_hex("5aaaff"), Some((90, 170, 255)));
         assert_eq!(parse_hex("#12"), None);
         assert_eq!(hsv(0.0, 1.0, 1.0), (255, 0, 0));
+        let (h, s, v) = to_hsv((90, 170, 255));
+        assert!((h - 211.0).abs() < 1.0 && (s - 0.647).abs() < 0.01 && (v - 1.0).abs() < 0.01);
+        assert_eq!(to_hsv((0, 0, 0)), (0.0, 0.0, 0.0));
     }
 }

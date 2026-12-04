@@ -1,0 +1,598 @@
+//! Pantalla de Ajustes: Apariencia, Idioma y Acerca de.
+//! Cada cambio se aplica al momento y se guarda en `settings.json`.
+
+use super::*;
+use crate::settings::{self, LangPref};
+
+/// Colores de acento predefinidos.
+pub(super) const PRESETS: [Rgb; 8] = [
+    (90, 170, 255),  // azul
+    (40, 200, 220),  // cian
+    (70, 200, 120),  // verde
+    (240, 196, 40),  // amarillo
+    (255, 150, 70),  // naranja
+    (240, 84, 84),   // rojo
+    (255, 110, 170), // rosa
+    (165, 110, 255), // morado
+];
+
+const SECTIONS: usize = 3;
+const PANEL_BG: Rgb = (18, 20, 28);
+const ROW_BG: Rgb = (30, 36, 52);
+const OFF: Rgb = (60, 64, 78);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Item {
+    Accent,
+    Hue,
+    BootAnim,
+    BootSound,
+    Clock,
+    Lang(LangPref),
+}
+
+pub(super) fn items(sec: usize) -> Vec<Item> {
+    match sec {
+        0 => vec![
+            Item::Accent,
+            Item::Hue,
+            Item::BootAnim,
+            Item::BootSound,
+            Item::Clock,
+        ],
+        1 => vec![
+            Item::Lang(LangPref::Auto),
+            Item::Lang(LangPref::Es),
+            Item::Lang(LangPref::En),
+        ],
+        _ => vec![],
+    }
+}
+
+fn item_h(it: Item) -> f32 {
+    match it {
+        Item::Accent => 156.0,
+        Item::Hue => 126.0,
+        Item::Lang(_) => 86.0,
+        _ => 98.0,
+    }
+}
+
+/// Índice del color predefinido más parecido (por tono) al acento actual.
+fn nearest_preset(c: Rgb) -> usize {
+    if let Some(i) = PRESETS.iter().position(|&p| p == c) {
+        return i;
+    }
+    let (h, _, _) = gfx::to_hsv(c);
+    let dist = |p: Rgb| {
+        let d = (gfx::to_hsv(p).0 - h).abs();
+        d.min(360.0 - d)
+    };
+    (0..PRESETS.len())
+        .min_by(|&a, &b| dist(PRESETS[a]).total_cmp(&dist(PRESETS[b])))
+        .unwrap_or(0)
+}
+
+fn from_hue(h: f32) -> Rgb {
+    gfx::hsv(h.rem_euclid(360.0), 0.62, 0.98)
+}
+
+impl App {
+    fn section_name(&self, k: usize) -> &'static str {
+        match k {
+            0 => self.s.appearance,
+            1 => self.s.language,
+            _ => self.s.about,
+        }
+    }
+
+    /// Guarda y aplica lo que dependa de los ajustes (idioma, hora).
+    fn apply_settings(&mut self) {
+        if let Err(e) = settings::save(&self.settings) {
+            self.set_status(format!("settings.json: {e}"));
+        }
+        let s = i18n::strings(i18n::resolve(self.settings.language));
+        if !std::ptr::eq(s, self.s) {
+            self.s = s;
+            self.texts.clear();
+        }
+        self.tick_clock();
+        self.dirty = true;
+    }
+
+    /// Cambia el valor de una opción hacia la izquierda (-1) o la derecha (+1).
+    /// Devuelve false si la opción no se ajusta con izquierda/derecha.
+    fn adjust(&mut self, it: Item, dir: i32) -> bool {
+        match it {
+            Item::Accent => {
+                let i = nearest_preset(self.settings.accent) as i32;
+                let n = (i + dir).clamp(0, PRESETS.len() as i32 - 1) as usize;
+                self.settings.accent = PRESETS[n];
+            }
+            Item::Hue => {
+                let (h, _, _) = gfx::to_hsv(self.settings.accent);
+                self.settings.accent = from_hue(h + 10.0 * dir as f32);
+            }
+            Item::BootAnim => self.settings.boot_animation = dir > 0,
+            Item::BootSound => self.settings.boot_sound = dir > 0,
+            Item::Clock => self.settings.clock_24h = dir < 0,
+            Item::Lang(_) => return false,
+        }
+        self.apply_settings();
+        true
+    }
+
+    /// Botón A / Enter / clic sobre una opción.
+    fn activate(&mut self, it: Item) {
+        match it {
+            Item::Accent => {
+                let i = nearest_preset(self.settings.accent);
+                self.settings.accent = PRESETS[(i + 1) % PRESETS.len()];
+            }
+            Item::Hue => {
+                let (h, _, _) = gfx::to_hsv(self.settings.accent);
+                self.settings.accent = from_hue(h + 30.0);
+            }
+            Item::BootAnim => self.settings.boot_animation = !self.settings.boot_animation,
+            Item::BootSound => self.settings.boot_sound = !self.settings.boot_sound,
+            Item::Clock => self.settings.clock_24h = !self.settings.clock_24h,
+            Item::Lang(p) => self.settings.language = p,
+        }
+        self.apply_settings();
+    }
+
+    pub(super) fn settings_step(&mut self, d: Dir) {
+        let list = items(self.set_sec);
+        match (self.set_item, d) {
+            (None, Dir::Up) if self.set_sec > 0 => self.set_sec -= 1,
+            (None, Dir::Down) if self.set_sec + 1 < SECTIONS => self.set_sec += 1,
+            (None, Dir::Right) if !list.is_empty() => self.set_item = Some(0),
+            (Some(i), Dir::Up) if i > 0 => self.set_item = Some(i - 1),
+            (Some(i), Dir::Down) if i + 1 < list.len() => self.set_item = Some(i + 1),
+            (Some(i), Dir::Left | Dir::Right) => {
+                let dir = if d == Dir::Right { 1 } else { -1 };
+                if !self.adjust(list[i], dir) && d == Dir::Left {
+                    self.set_item = None; // opciones sin valor: izquierda vuelve a las secciones
+                }
+            }
+            _ => return,
+        }
+        self.dirty = true;
+    }
+
+    pub(super) fn settings_confirm(&mut self) {
+        let list = items(self.set_sec);
+        match self.set_item {
+            None if !list.is_empty() => self.set_item = Some(0),
+            None => {}
+            Some(i) => self.activate(list[i]),
+        }
+        self.dirty = true;
+    }
+
+    pub(super) fn settings_back(&mut self) {
+        if self.set_item.is_some() {
+            self.set_item = None;
+            self.dirty = true;
+        } else {
+            self.toggle_settings();
+        }
+    }
+
+    pub(super) fn settings_hover(&mut self, h: Hit) {
+        let before = (self.set_sec, self.set_item);
+        match h {
+            Hit::Section(k) => {
+                self.set_sec = k;
+                self.set_item = None;
+            }
+            Hit::Item(i) => self.set_item = Some(i),
+            Hit::Swatch(_) => {
+                self.set_item = items(self.set_sec).iter().position(|&x| x == Item::Accent)
+            }
+            Hit::Hue => self.set_item = items(self.set_sec).iter().position(|&x| x == Item::Hue),
+            _ => {}
+        }
+        if before != (self.set_sec, self.set_item) {
+            self.dirty = true;
+        }
+    }
+
+    /// `frac`: posición horizontal del clic dentro de la zona (0..1), para la barra de tono.
+    pub(super) fn settings_click(&mut self, h: Hit, frac: f32) {
+        match h {
+            Hit::Section(k) => {
+                self.set_sec = k;
+                self.set_item = None;
+            }
+            Hit::Item(i) => {
+                self.set_item = Some(i);
+                if let Some(&it) = items(self.set_sec).get(i) {
+                    self.activate(it);
+                }
+            }
+            Hit::Swatch(k) => {
+                self.settings.accent = PRESETS[k.min(PRESETS.len() - 1)];
+                self.apply_settings();
+            }
+            Hit::Hue => {
+                self.settings.accent = from_hue(frac.clamp(0.0, 1.0) * 360.0);
+                self.apply_settings();
+            }
+            _ => {}
+        }
+        self.dirty = true;
+    }
+
+    // ------------------------------------------------------------------ dibujo
+
+    pub(super) fn draw_settings(&mut self, l: &Lay) {
+        let sc = l.sc;
+        let s = self.s;
+        let acc = self.settings.accent;
+        let p = clamp01(self.set_since.elapsed().as_secs_f32() / 0.18);
+        if p < 1.0 {
+            self.animating = true;
+            self.anim_reason = "ajustes";
+        }
+
+        // Paneles.
+        let nav_w = 380.0 * sc;
+        fill(&mut self.canvas, 0.0, 0.0, nav_w, l.h, PANEL_BG, 0.95 * p);
+        fill(&mut self.canvas, nav_w, 0.0, l.w - nav_w, l.h, BG, 0.6 * p);
+        self.draw_text(
+            s.settings,
+            40.0 * sc,
+            true,
+            None,
+            48.0 * sc,
+            44.0 * sc,
+            WHITE,
+            p,
+        );
+
+        // Secciones.
+        for k in 0..SECTIONS {
+            let (x, y, w, h) = (
+                24.0 * sc,
+                140.0 * sc + k as f32 * 78.0 * sc,
+                nav_w - 48.0 * sc,
+                60.0 * sc,
+            );
+            let on = k == self.set_sec;
+            if on {
+                let rk = self.shape(format!("rr:{w:.0}x{h:.0}:s"), || {
+                    gfx::round_rect(w as u32, h as u32, 14.0 * sc)
+                });
+                self.draw_shape(&rk, x, y, w, h, p, (36, 40, 54));
+                fill(
+                    &mut self.canvas,
+                    x,
+                    y + 10.0 * sc,
+                    6.0 * sc,
+                    h - 20.0 * sc,
+                    acc,
+                    p,
+                );
+                if self.set_item.is_none() {
+                    let b = (4.0 * sc).max(2.0);
+                    let ring = self.shape(format!("ring:{w:.0}x{h:.0}:s"), || {
+                        gfx::round_ring(
+                            (w + 2.0 * b) as u32,
+                            (h + 2.0 * b) as u32,
+                            14.0 * sc + b,
+                            b,
+                        )
+                    });
+                    self.draw_shape(&ring, x - b, y - b, w + 2.0 * b, h + 2.0 * b, p, acc);
+                }
+            }
+            let name = self.section_name(k);
+            let (_, th) = self.text_size(name, 28.0 * sc, on);
+            self.draw_text(
+                name,
+                28.0 * sc,
+                on,
+                None,
+                x + 32.0 * sc,
+                y + (h - th) / 2.0,
+                if on { WHITE } else { DIM },
+                p,
+            );
+            self.hits.push((Hit::Section(k), (x, y, w, h)));
+        }
+
+        // Contenido de la sección.
+        let x0 = nav_w + 60.0 * sc;
+        let row_w = l.w - x0 - 64.0 * sc;
+        let title = self.section_name(self.set_sec);
+        self.draw_text(title, 44.0 * sc, true, None, x0, 40.0 * sc, WHITE, p);
+        let mut y = 140.0 * sc;
+
+        if self.set_sec == 2 {
+            self.draw_about(x0, y, row_w, sc, p);
+            return;
+        }
+
+        for (i, it) in items(self.set_sec).into_iter().enumerate() {
+            let h = item_h(it) * sc;
+            let rh = h - 14.0 * sc;
+            let focused = self.set_item == Some(i);
+            let rk = self.shape(format!("rr:{row_w:.0}x{rh:.0}:row"), || {
+                gfx::round_rect(row_w as u32, rh as u32, 16.0 * sc)
+            });
+            self.draw_shape(
+                &rk,
+                x0,
+                y,
+                row_w,
+                rh,
+                p * if focused { 0.95 } else { 0.55 },
+                ROW_BG,
+            );
+            if focused {
+                let b = (4.0 * sc).max(2.0);
+                let ring = self.shape(format!("ring:{row_w:.0}x{rh:.0}:row"), || {
+                    gfx::round_ring(
+                        (row_w + 2.0 * b) as u32,
+                        (rh + 2.0 * b) as u32,
+                        16.0 * sc + b,
+                        b,
+                    )
+                });
+                self.draw_shape(&ring, x0 - b, y - b, row_w + 2.0 * b, rh + 2.0 * b, p, acc);
+            }
+            self.hits.push((Hit::Item(i), (x0, y, row_w, rh)));
+            let lx = x0 + 28.0 * sc;
+            match it {
+                Item::Accent => self.draw_accent_row(lx, y, row_w, sc, p),
+                Item::Hue => self.draw_hue_row(lx, y, row_w, sc, p),
+                Item::BootAnim | Item::BootSound => {
+                    let (label, on) = if it == Item::BootAnim {
+                        (s.boot_anim, self.settings.boot_animation)
+                    } else {
+                        (s.boot_sound, self.settings.boot_sound)
+                    };
+                    let (_, th) = self.text_size(label, 28.0 * sc, false);
+                    self.draw_text(
+                        label,
+                        28.0 * sc,
+                        false,
+                        None,
+                        lx,
+                        y + (rh - th) / 2.0,
+                        WHITE,
+                        p,
+                    );
+                    self.draw_toggle(x0 + row_w - 28.0 * sc, y + rh / 2.0, on, sc, p);
+                }
+                Item::Clock => {
+                    let (_, th) = self.text_size(s.clock, 28.0 * sc, false);
+                    self.draw_text(
+                        s.clock,
+                        28.0 * sc,
+                        false,
+                        None,
+                        lx,
+                        y + (rh - th) / 2.0,
+                        WHITE,
+                        p,
+                    );
+                    let opts = [
+                        ("24 h", self.settings.clock_24h),
+                        ("12 h", !self.settings.clock_24h),
+                    ];
+                    let mut rx = x0 + row_w - 28.0 * sc;
+                    for (label, sel) in opts.iter().rev() {
+                        let (tw, th) = self.text_size(label, 24.0 * sc, true);
+                        let (pw, ph) = ((tw + 48.0 * sc).round(), (52.0 * sc).round());
+                        rx -= pw;
+                        let pk = self.shape(format!("pill:{pw:.0}x{ph:.0}"), || {
+                            gfx::round_rect(pw as u32, ph as u32, ph / 2.0)
+                        });
+                        let py = y + (rh - ph) / 2.0;
+                        self.draw_shape(&pk, rx, py, pw, ph, p, if *sel { acc } else { OFF });
+                        self.draw_text(
+                            label,
+                            24.0 * sc,
+                            true,
+                            None,
+                            rx + (pw - tw) / 2.0,
+                            py + (ph - th) / 2.0,
+                            WHITE,
+                            p,
+                        );
+                        rx -= 12.0 * sc;
+                    }
+                }
+                Item::Lang(pref) => {
+                    let d = 30.0 * sc;
+                    let cy = y + rh / 2.0;
+                    let sel = self.settings.language == pref;
+                    let ring = self.shape(format!("ring:{d:.0}x{d:.0}:radio"), || {
+                        gfx::round_ring(d as u32, d as u32, d / 2.0, (3.0 * sc).max(2.0))
+                    });
+                    self.draw_shape(
+                        &ring,
+                        lx,
+                        cy - d / 2.0,
+                        d,
+                        d,
+                        p,
+                        if sel { acc } else { DIM },
+                    );
+                    if sel {
+                        let dd = d * 0.5;
+                        let ck = self.shape(format!("circle:{dd:.0}"), || gfx::circle(dd as u32));
+                        self.draw_shape(&ck, lx + (d - dd) / 2.0, cy - dd / 2.0, dd, dd, p, acc);
+                    }
+                    let label = match pref {
+                        LangPref::Auto => s.lang_auto,
+                        LangPref::Es => "Español",
+                        LangPref::En => "English",
+                    };
+                    let (_, th) = self.text_size(label, 28.0 * sc, sel);
+                    self.draw_text(
+                        label,
+                        28.0 * sc,
+                        sel,
+                        None,
+                        lx + d + 20.0 * sc,
+                        cy - th / 2.0,
+                        WHITE,
+                        p,
+                    );
+                }
+            }
+            y += h;
+        }
+    }
+
+    fn draw_accent_row(&mut self, lx: f32, y: f32, row_w: f32, sc: f32, p: f32) {
+        let s = self.s;
+        let acc = self.settings.accent;
+        self.draw_text(
+            s.accent,
+            28.0 * sc,
+            false,
+            None,
+            lx,
+            y + 20.0 * sc,
+            WHITE,
+            p,
+        );
+        let hex = format!("#{:02X}{:02X}{:02X}", acc.0, acc.1, acc.2);
+        let (tw, _) = self.text_size(&hex, 24.0 * sc, false);
+        self.draw_text(
+            &hex,
+            24.0 * sc,
+            false,
+            None,
+            lx + row_w - 56.0 * sc - tw,
+            y + 22.0 * sc,
+            DIM,
+            p,
+        );
+        let d = 54.0 * sc;
+        for (k, &c) in PRESETS.iter().enumerate() {
+            let x = lx + k as f32 * 74.0 * sc;
+            let cy = y + 74.0 * sc;
+            let ck = self.shape(format!("circle:{d:.0}"), || gfx::circle(d as u32));
+            self.draw_shape(&ck, x, cy, d, d, p, c);
+            if c == acc {
+                let rd = d + 14.0 * sc;
+                let ring = self.shape(format!("ring:{rd:.0}x{rd:.0}:sw"), || {
+                    gfx::round_ring(rd as u32, rd as u32, rd / 2.0, (4.0 * sc).max(2.0))
+                });
+                self.draw_shape(&ring, x - 7.0 * sc, cy - 7.0 * sc, rd, rd, p, WHITE);
+            }
+            self.hits.push((
+                Hit::Swatch(k),
+                (x - 6.0 * sc, cy - 6.0 * sc, d + 12.0 * sc, d + 12.0 * sc),
+            ));
+        }
+    }
+
+    fn draw_hue_row(&mut self, lx: f32, y: f32, row_w: f32, sc: f32, p: f32) {
+        let s = self.s;
+        self.draw_text(
+            s.custom_hue,
+            28.0 * sc,
+            false,
+            None,
+            lx,
+            y + 20.0 * sc,
+            WHITE,
+            p,
+        );
+        let (bw, bh) = (
+            (row_w - 56.0 * sc).min(600.0 * sc).round(),
+            (16.0 * sc).round(),
+        );
+        let (bx, by) = (lx, y + 76.0 * sc);
+        let bk = self.shape(format!("huebar:{bw:.0}x{bh:.0}"), || {
+            gfx::hue_bar(bw as u32, bh as u32)
+        });
+        self.draw_shape(&bk, bx, by, bw, bh, p, WHITE);
+        let (h, _, _) = gfx::to_hsv(self.settings.accent);
+        let kx = bx + bw * h / 360.0;
+        let d = 34.0 * sc;
+        let ck = self.shape(format!("circle:{d:.0}"), || gfx::circle(d as u32));
+        self.draw_shape(&ck, kx - d / 2.0, by + bh / 2.0 - d / 2.0, d, d, p, WHITE);
+        let dd = 22.0 * sc;
+        let ik = self.shape(format!("circle:{dd:.0}"), || gfx::circle(dd as u32));
+        let acc = self.settings.accent;
+        self.draw_shape(&ik, kx - dd / 2.0, by + bh / 2.0 - dd / 2.0, dd, dd, p, acc);
+        self.hits
+            .push((Hit::Hue, (bx, by - 18.0 * sc, bw, bh + 36.0 * sc)));
+    }
+
+    /// Interruptor; `right`/`cy` = borde derecho y centro vertical.
+    fn draw_toggle(&mut self, right: f32, cy: f32, on: bool, sc: f32, p: f32) {
+        let (w, h) = ((84.0 * sc).round(), (46.0 * sc).round());
+        let (x, y) = (right - w, cy - h / 2.0);
+        let pk = self.shape(format!("pill:{w:.0}x{h:.0}"), || {
+            gfx::round_rect(w as u32, h as u32, h / 2.0)
+        });
+        let acc = self.settings.accent;
+        self.draw_shape(&pk, x, y, w, h, p, if on { acc } else { OFF });
+        let d = h - 10.0 * sc;
+        let ck = self.shape(format!("circle:{d:.0}"), || gfx::circle(d as u32));
+        let kx = if on {
+            x + w - d - 5.0 * sc
+        } else {
+            x + 5.0 * sc
+        };
+        self.draw_shape(&ck, kx, y + 5.0 * sc, d, d, p, WHITE);
+    }
+
+    fn draw_about(&mut self, x: f32, y: f32, w: f32, sc: f32, p: f32) {
+        let s = self.s;
+        let mut y = y;
+        // Pluma en el color de acento.
+        let fs = 120.0 * sc;
+        let acc = self.settings.accent;
+        let feather = &mut self.icons.feather;
+        blit(&mut self.canvas, feather, x, y, fs, fs, p, acc);
+        let tx = x + fs + 28.0 * sc;
+        self.draw_text(
+            "LiteLauncher",
+            44.0 * sc,
+            true,
+            None,
+            tx,
+            y + 14.0 * sc,
+            WHITE,
+            p,
+        );
+        let ver = format!("{} {}", s.version, env!("CARGO_PKG_VERSION"));
+        self.draw_text(&ver, 26.0 * sc, false, None, tx, y + 74.0 * sc, DIM, p);
+        y += fs + 40.0 * sc;
+        let (_, th) = self.draw_text(s.about_text, 28.0 * sc, false, Some(w), x, y, SOFT, p);
+        y += th + 40.0 * sc;
+        self.draw_text(s.config_folder, 26.0 * sc, true, None, x, y, WHITE, p);
+        y += 42.0 * sc;
+        let dir = crate::platform::config_dir_in_use().display().to_string();
+        self.draw_text(&dir, 24.0 * sc, false, Some(w), x, y, DIM, p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preset_mas_cercano() {
+        assert_eq!(nearest_preset((90, 170, 255)), 0);
+        assert_eq!(nearest_preset((255, 110, 170)), 6);
+        assert_eq!(nearest_preset((0, 255, 0)), 2); // verde puro -> verde
+        assert_eq!(nearest_preset((250, 90, 90)), 5); // casi rojo -> rojo
+    }
+
+    #[test]
+    fn secciones() {
+        assert_eq!(items(0).len(), 5);
+        assert_eq!(items(1).len(), 3);
+        assert!(items(2).is_empty());
+    }
+}

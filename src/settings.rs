@@ -1,9 +1,35 @@
-//! Ajustes en `settings.json` (junto a `games.json`). Si no existe, se crea con los valores
-//! por defecto para que sea fácil de editar. Las pantallas de Ajustes llegarán después.
+//! Ajustes en `settings.json` (junto a `games.json`). Se editan desde la pantalla de Ajustes
+//! y se guardan al momento; también se pueden editar a mano.
 
 use serde_json::{json, Value};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Idioma elegido: el del sistema, o uno fijo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LangPref {
+    Auto,
+    Es,
+    En,
+}
+
+impl LangPref {
+    fn code(self) -> &'static str {
+        match self {
+            LangPref::Auto => "auto",
+            LangPref::Es => "es",
+            LangPref::En => "en",
+        }
+    }
+
+    fn from_code(s: &str) -> Self {
+        match s {
+            "es" => LangPref::Es,
+            "en" => LangPref::En,
+            _ => LangPref::Auto,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
@@ -15,6 +41,8 @@ pub struct Settings {
     pub boot_sound: bool,
     /// Hora en formato 24 h (si no, 12 h).
     pub clock_24h: bool,
+    /// Idioma de la interfaz.
+    pub language: LangPref,
 }
 
 impl Default for Settings {
@@ -24,6 +52,7 @@ impl Default for Settings {
             boot_animation: true,
             boot_sound: true,
             clock_24h: true,
+            language: LangPref::Auto,
         }
     }
 }
@@ -34,6 +63,7 @@ fn to_json(s: &Settings) -> Value {
         "boot_animation": s.boot_animation,
         "boot_sound": s.boot_sound,
         "clock_24h": s.clock_24h,
+        "language": s.language.code(),
     })
 }
 
@@ -52,6 +82,10 @@ pub fn parse(text: &str) -> Settings {
         boot_animation: b("boot_animation", d.boot_animation),
         boot_sound: b("boot_sound", d.boot_sound),
         clock_24h: b("clock_24h", d.clock_24h),
+        language: v
+            .get("language")
+            .and_then(Value::as_str)
+            .map_or(d.language, LangPref::from_code),
     }
 }
 
@@ -60,19 +94,39 @@ pub fn load_from(file: &Path) -> Settings {
         Ok(t) => parse(&t),
         Err(_) => {
             let s = Settings::default();
-            if let Some(dir) = file.parent() {
-                let _ = fs::create_dir_all(dir);
-            }
-            if let Ok(t) = serde_json::to_string_pretty(&to_json(&s)) {
-                let _ = fs::write(file, t + "\n");
-            }
+            let _ = save_to(file, &s);
             s
         }
     }
 }
 
+/// Guarda conservando claves que no conocemos (por si una versión futura agrega más).
+pub fn save_to(path: &Path, s: &Settings) -> Result<(), String> {
+    let mut root = fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
+    if let (Some(obj), Value::Object(new)) = (root.as_object_mut(), to_json(s)) {
+        obj.extend(new);
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
+    fs::write(path, text + "\n").map_err(|e| e.to_string())
+}
+
+pub fn file() -> PathBuf {
+    crate::platform::config_dir_in_use().join("settings.json")
+}
+
 pub fn load() -> Settings {
-    load_from(&crate::platform::config_dir_in_use().join("settings.json"))
+    load_from(&file())
+}
+
+pub fn save(s: &Settings) -> Result<(), String> {
+    save_to(&file(), s)
 }
 
 #[cfg(test)]
@@ -81,14 +135,19 @@ mod tests {
 
     #[test]
     fn valores_y_respaldos() {
-        let s = parse(r##"{ "accent": "#46C878", "boot_sound": false }"##);
+        let s = parse(r##"{ "accent": "#46C878", "boot_sound": false, "language": "en" }"##);
         assert_eq!(s.accent, (70, 200, 120));
         assert!(!s.boot_sound);
         assert!(s.boot_animation);
+        assert_eq!(s.language, LangPref::En);
         assert_eq!(parse("roto"), Settings::default());
         assert_eq!(
             parse(r#"{ "accent": "azul" }"#).accent,
             Settings::default().accent
+        );
+        assert_eq!(
+            parse(r#"{ "language": "klingon" }"#).language,
+            LangPref::Auto
         );
     }
 
@@ -101,6 +160,25 @@ mod tests {
         assert!(fs::read_to_string(&f)
             .unwrap()
             .contains("\"accent\": \"#5AAAFF\""));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn guarda_y_conserva_claves_ajenas() {
+        let dir = std::env::temp_dir().join(format!("ll_settings_save_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let f = dir.join("settings.json");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&f, r##"{ "futuro": 42, "accent": "#000000" }"##).unwrap();
+        let s = Settings {
+            accent: (255, 110, 170),
+            language: LangPref::En,
+            clock_24h: false,
+            ..Settings::default()
+        };
+        save_to(&f, &s).unwrap();
+        assert_eq!(load_from(&f), s);
+        assert!(fs::read_to_string(&f).unwrap().contains("\"futuro\": 42"));
         let _ = fs::remove_dir_all(&dir);
     }
 }
