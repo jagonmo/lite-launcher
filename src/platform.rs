@@ -157,7 +157,10 @@ pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bo
     let ext = Path::new(program)
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase());
-    let via_shell = matches!(ext.as_deref(), Some("lnk" | "url" | "bat" | "cmd"));
+    let via_shell = matches!(
+        ext.as_deref(),
+        Some("lnk" | "url" | "bat" | "cmd" | "gfnpc")
+    );
 
     if !via_shell {
         let mut c = Command::new(program);

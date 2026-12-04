@@ -66,7 +66,8 @@ src/ui/settings_view.rs  Settings screen (sections, items, accent/hue/toggles, a
 src/ui/game_menu.rs    Per-game menu (X) and favorites: add/remove, arrange mode
 src/ui/file_browser.rs Controller-friendly file browser to add games/apps to games.json
 src/library/           Game sources: mod.rs (Game, Launch, Art, scan_all, launch),
-                       steam.rs, epic.rs, custom.rs (games.json), vdf.rs (Valve KeyValues)
+                       steam.rs, epic.rs, xbox.rs, gog.rs, ea.rs, ubisoft.rs, gfn.rs
+                       (Windows), heroic.rs (Linux), custom.rs (games.json), vdf.rs
 src/stores.rs          Store shortcuts in the top bar (open/close/running/icon)
 src/wallpaper.rs       wallpapers/ folder: static + animated (GIF/WebP), accent from image
 src/art.rs             Background worker threads: decode → crop → round → RGBA

@@ -1,5 +1,5 @@
 //! Epic Games: JSON manifests in `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`.
-//! (On Linux, Epic will be integrated later through Heroic.)
+//! (On Linux, Epic games come through Heroic: see `heroic.rs`.)
 
 use super::{Art, Game, Launch};
 use serde_json::Value;

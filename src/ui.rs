@@ -625,8 +625,14 @@ impl App {
 
         let order = |p: &str| match p {
             "Steam" => 0,
-            "Epic" => 1,
-            _ => 2,
+            "Xbox" => 1,
+            "Epic" => 2,
+            "GOG" => 3,
+            "EA" => 4,
+            "Ubisoft" => 5,
+            "Amazon" => 6,
+            "GeForce NOW" => 7,
+            _ => 8,
         };
         let mut rows: Vec<(String, Vec<usize>)> = Vec::new();
         for (i, g) in self.games.iter().enumerate() {

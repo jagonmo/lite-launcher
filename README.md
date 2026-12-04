@@ -100,8 +100,8 @@ every time. Everything is reloaded when you return; the library is rescanned in 
 
 ## Stores
 
-Next to the title there are small icons for the installed stores (Steam, Epic Games and the Xbox
-app on Windows; Steam on Linux). Move up from "Continue playing" to reach them:
+Next to the title there are small icons for the installed stores (on Windows: Steam, Epic Games,
+the Xbox app, GOG Galaxy, EA app, Ubisoft Connect and GeForce NOW; on Linux: Steam). Move up from "Continue playing" to reach them:
 
 - **A / Enter / click:** opens the store (Steam in Big Picture mode, comfortable with a controller).
 - **X / X key / right click:** closes it. A dot under the icon means the store is running.
@@ -148,10 +148,19 @@ also edit by hand:
 | Platform | Windows | Linux | How it launches |
 |----------|---------|-------|-----------------|
 | Steam    | registry `HKCU\Software\Valve\Steam` → `libraryfolders.vdf` → `appmanifest_*.acf` | `~/.local/share/Steam`, `~/.steam/steam`, Flatpak | Windows: `steam.exe -silent -applaunch <appid>`; Linux: `steam://rungameid/<appid>` |
-| Epic     | `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item` | pending (through Heroic) | `com.epicgames.launcher://…?action=launch&silent=true` |
+| Epic     | `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item` | through Heroic | `com.epicgames.launcher://…?action=launch&silent=true` |
+| Xbox / Game Pass | `X:\XboxGames\*\Content\MicrosoftGame.config` on every drive | — | `shell:AppsFolder\<package>!<app>` |
+| GOG      | registry `HKLM\SOFTWARE\GOG.com\Games` | through Heroic | the game's executable |
+| EA app   | installed programs with `__Installer\installerdata.xml` | — | `origin2://game/launch?offerIds=<id>` |
+| Ubisoft  | registry `HKLM\SOFTWARE\Ubisoft\Launcher\Installs` | — | `uplay://launch/<id>/0` |
+| GeForce NOW | game shortcuts made by the GeForce NOW app (`.gfnpc` on the desktop, Start menu `NVIDIA Corporation\Games`) | — | the shortcut |
+| Heroic (Epic, GOG, Amazon) | — | `~/.config/heroic` or the Flatpak's config | `heroic://launch?appName=<id>&runner=<runner>` |
 | Manual   | `games.json` | `games.json` | the given executable or command |
 
-Redistributables, Proton and Steam's Linux runtimes, Epic DLC and incomplete installs are skipped.
+Redistributables, Proton and Steam's Linux runtimes, DLC and incomplete installs are skipped.
+Rows follow the order Steam, Xbox, Epic, GOG, EA, Ubisoft, Amazon, GeForce NOW, then the rest.
+To list GeForce NOW games, use "Create shortcut" on each game in the GeForce NOW app.
+On Linux, Heroic needs its `heroic://` link registered (the Flatpak and AppImage do it).
 
 ## Adding games or apps by hand (Moonlight, Cartridges, standalone .exe…)
 
@@ -267,7 +276,8 @@ Still to be tested on a Steam Deck (let us know how it goes by opening an issue)
 
 - Launching Steam games from LiteLauncher and coming back to it when they close.
 - The library refreshing when you come back from a game.
-- Games and apps from `games.json` (for example `flatpak run …` or Heroic).
+- Games and apps from `games.json` (for example `flatpak run …`).
+- Heroic games (Epic, GOG, Amazon) launched through `heroic://` from inside the shortcut.
 
 ## Structure
 
@@ -296,10 +306,12 @@ src/
     vdf.rs          reader for Valve's VDF/ACF format
     steam.rs        Steam
     epic.rs         Epic Games
+    xbox.rs         Xbox / Game Pass (XboxGames folders)
+    gog.rs  ea.rs  ubisoft.rs  gfn.rs   GOG, EA app, Ubisoft Connect, GeForce NOW (Windows)
+    heroic.rs       Heroic Games Launcher: Epic, GOG and Amazon (Linux)
     custom.rs       games/apps added by hand (games.json)
 ```
 
 ## Next steps
 
-Arrangeable favorites (X menu and arrange mode), Epic on Linux through Heroic and translations in
-`lang/*.json` files.
+Custom covers, renaming and hiding games, library search, and translations in `lang/*.json` files.

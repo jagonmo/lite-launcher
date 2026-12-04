@@ -1,4 +1,5 @@
-//! Shortcuts to the installed stores (Steam, Epic, Xbox): open them to download
+//! Shortcuts to the installed stores (Steam, Epic, Xbox, GOG Galaxy, EA app, Ubisoft Connect,
+//! GeForce NOW): open them to download
 //! games and close them when done.
 
 use crate::platform;
@@ -11,6 +12,9 @@ enum Open {
     /// Microsoft Store app (AUMID), opened with `explorer shell:AppsFolder\…`.
     #[cfg_attr(not(windows), allow(dead_code))]
     Package(&'static str),
+    /// Run the store's own program (`Store::exe`).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Exe,
 }
 
 #[derive(Clone, Debug)]
@@ -40,6 +44,15 @@ impl Store {
         self.name.chars().next().unwrap_or('?').to_string()
     }
 }
+
+/// A store that is just a program: id, name, candidate paths, processes.
+#[cfg(windows)]
+type SimpleStore = (
+    &'static str,
+    &'static str,
+    Vec<Option<PathBuf>>,
+    &'static [&'static str],
+);
 
 /// Stores installed on this machine.
 #[cfg(windows)]
@@ -95,6 +108,68 @@ pub fn detect() -> Vec<Store> {
             procs: &["XboxPcApp.exe"],
         });
     }
+    let pf86 = env("ProgramFiles(x86)");
+    let pf = env("ProgramFiles");
+    let local = env("LOCALAPPDATA");
+    let under = |base: &Option<PathBuf>, rel: &str| base.as_ref().map(|b| b.join(rel));
+    let simple: [SimpleStore; 4] = [
+        (
+            "gog",
+            "GOG Galaxy",
+            vec![
+                under(&pf86, r"GOG Galaxy\GalaxyClient.exe"),
+                under(&pf, r"GOG Galaxy\GalaxyClient.exe"),
+            ],
+            &[
+                "GalaxyClient.exe",
+                "GalaxyClientService.exe",
+                "GOG Galaxy Notifications Renderer.exe",
+            ],
+        ),
+        (
+            "ea",
+            "EA app",
+            vec![under(
+                &pf,
+                r"Electronic Arts\EA Desktop\EA Desktop\EADesktop.exe",
+            )],
+            &[
+                "EADesktop.exe",
+                "EABackgroundService.exe",
+                "EALocalHostSvc.exe",
+            ],
+        ),
+        (
+            "ubisoft",
+            "Ubisoft Connect",
+            vec![
+                under(&pf86, r"Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe"),
+                under(&pf86, r"Ubisoft\Ubisoft Game Launcher\upc.exe"),
+            ],
+            &["UbisoftConnect.exe", "upc.exe", "UplayWebCore.exe"],
+        ),
+        (
+            "gfn",
+            "GeForce NOW",
+            vec![under(
+                &local,
+                r"NVIDIA Corporation\GeForceNOW\CEF\GeForceNOW.exe",
+            )],
+            &["GeForceNOW.exe"],
+        ),
+    ];
+    for (id, name, paths, procs) in simple {
+        if let Some(exe) = paths.into_iter().flatten().find(|p| p.is_file()) {
+            v.push(Store {
+                id,
+                name,
+                exe: Some(exe),
+                open: Open::Exe,
+                close: Close::Kill,
+                procs,
+            });
+        }
+    }
     v
 }
 
@@ -124,6 +199,10 @@ pub fn open(s: &Store) -> bool {
             &[format!(r"shell:AppsFolder\{aumid}")],
             None,
         ),
+        Open::Exe => s
+            .exe
+            .as_ref()
+            .is_some_and(|e| platform::run_program(&e.to_string_lossy(), &[], None)),
     }
 }
 
