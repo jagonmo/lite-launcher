@@ -148,6 +148,32 @@ pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bo
     spawn_detached(c).is_ok()
 }
 
+// --------------------------------------------------------------- Modo Juego
+
+/// Si corremos dentro del Modo Juego de SteamOS (o cualquier sesión de gamescope, como la de
+/// Bazzite o ChimeraOS). Ahí Steam es la interfaz del sistema: cerrarlo termina la sesión.
+/// `LITELAUNCHER_GAMEMODE=1` / `=0` lo fuerza (útil para probar).
+#[cfg_attr(windows, allow(dead_code))] // en Windows no hay Modo Juego
+pub fn game_mode() -> bool {
+    game_mode_from(|k| std::env::var(k).ok())
+}
+
+/// `game_mode` a partir de una función que lee variables de entorno (para las pruebas).
+#[cfg_attr(windows, allow(dead_code))]
+pub fn game_mode_from(var: impl Fn(&str) -> Option<String>) -> bool {
+    match var("LITELAUNCHER_GAMEMODE").as_deref().map(str::trim) {
+        Some("1" | "true" | "yes") => return true,
+        Some("0" | "false" | "no") => return false,
+        _ => {}
+    }
+    let desktop_is_gamescope = var("XDG_CURRENT_DESKTOP").is_some_and(|d| {
+        d.split(':')
+            .any(|p| p.trim().eq_ignore_ascii_case("gamescope"))
+    });
+    let gamescope_display = var("GAMESCOPE_WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty());
+    desktop_is_gamescope || gamescope_display
+}
+
 // ----------------------------------------------------------- configuración
 
 /// `games.json`: junto al ejecutable si ya existe ahí (modo portátil); si no, en la carpeta
@@ -248,4 +274,45 @@ pub fn font_candidates(bold: bool) -> Vec<PathBuf> {
         v.extend(names.iter().map(PathBuf::from));
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |k| {
+            pairs
+                .iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| v.to_string())
+        }
+    }
+
+    #[test]
+    fn detecta_modo_juego() {
+        assert!(!game_mode_from(env(&[])));
+        assert!(!game_mode_from(env(&[("XDG_CURRENT_DESKTOP", "KDE")])));
+        assert!(game_mode_from(env(&[("XDG_CURRENT_DESKTOP", "gamescope")])));
+        assert!(game_mode_from(env(&[(
+            "XDG_CURRENT_DESKTOP",
+            "Gamescope:KDE"
+        )])));
+        assert!(game_mode_from(env(&[(
+            "GAMESCOPE_WAYLAND_DISPLAY",
+            "gamescope-0"
+        )])));
+        assert!(!game_mode_from(env(&[("GAMESCOPE_WAYLAND_DISPLAY", "")])));
+    }
+
+    #[test]
+    fn modo_juego_forzado() {
+        let gs = ("XDG_CURRENT_DESKTOP", "gamescope");
+        assert!(!game_mode_from(env(&[gs, ("LITELAUNCHER_GAMEMODE", "0")])));
+        assert!(game_mode_from(env(&[("LITELAUNCHER_GAMEMODE", "1")])));
+        assert!(game_mode_from(env(&[
+            gs,
+            ("LITELAUNCHER_GAMEMODE", "otro")
+        ])));
+    }
 }

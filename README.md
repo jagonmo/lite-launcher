@@ -73,7 +73,8 @@ Xbox en Windows; Steam en Linux). Sube desde "Continuar jugando" para llegar a e
 - **X / tecla X / clic derecho:** la cierra. Un punto debajo del ícono indica que está abierta.
 - Al volver a LiteLauncher la biblioteca se actualiza sola, así que lo que descargaste aparece.
 
-Los íconos se toman de las tiendas instaladas en tu equipo.
+Los íconos se toman de las tiendas instaladas en tu equipo. En el Modo Juego de SteamOS no
+aparecen (ver [Usarlo en SteamOS](#usarlo-en-steamos-steam-deck-modo-juego)).
 
 ## Ajustes
 
@@ -187,13 +188,45 @@ Opciones útiles al desarrollar:
 Variables de entorno: `LITELAUNCHER_TRACE=1` imprime por qué se redibuja cada cuadro;
 `LITELAUNCHER_LANG` (p. ej. `en-US`, `es-MX`) fuerza el idioma;
 `LITELAUNCHER_FONT` / `LITELAUNCHER_FONT_BOLD` eligen la fuente; `LITELAUNCHER_CONFIG`
-usa otro `games.json`.
+usa otro `games.json`; `LITELAUNCHER_GAMEMODE=1` (o `0`) fuerza el comportamiento del Modo Juego
+de SteamOS.
 
 ## Usarlo como home app del modo Xbox
 
 1. Instala [AnyFSE](https://codeberg.org/ashpynov/AnyFSE).
 2. Abre AnyFSE desde el menú Inicio → clic derecho → **Configure** → *custom executable* → `LiteLauncher.exe`.
 3. En **Configuración → Juegos → Experiencia de pantalla completa**, elige AnyFSE como home app.
+
+## Usarlo en SteamOS (Steam Deck, Modo Juego)
+
+En el Modo Juego la pantalla la controla Steam: solo se ve lo que Steam abre. Por eso
+LiteLauncher se agrega a Steam como juego que no es de Steam y se abre desde la biblioteca.
+
+1. Cambia al **Modo Escritorio**.
+2. Descarga `LiteLauncher-linux-x64.tar.gz` del último
+   [Release](https://github.com/jagonmo/lite-launcher/releases) y extráelo en una carpeta fija,
+   por ejemplo `~/Applications/LiteLauncher/`. Comprueba que se puede ejecutar
+   (`chmod +x ~/Applications/LiteLauncher/litelauncher`).
+3. Abre Steam → **Juegos → Añadir un juego que no es de Steam a mi biblioteca** → **Explorar** →
+   elige `litelauncher` → **Añadir los programas seleccionados**.
+4. Opcional: en las propiedades del acceso cámbiale el nombre a "LiteLauncher" y ponle arte
+   (los íconos están en la carpeta `assets` del repositorio).
+5. Vuelve al **Modo Juego** y ábrelo desde la biblioteca (colección *Juegos que no son de Steam*).
+
+No hace falta ninguna opción de lanzamiento: ya abre a pantalla completa. Si un juego no aparece,
+en el Modo Escritorio `litelauncher --list` muestra lo que detecta.
+
+Diferencias en el Modo Juego (se detecta por la sesión de gamescope):
+
+- **Sin íconos de tiendas.** Steam ya es la pantalla de inicio y cerrarlo terminaría la sesión.
+- Steam cuenta todo lo que abras desde LiteLauncher como tiempo jugado en "LiteLauncher".
+- Para salir de LiteLauncher usa el botón Steam → **Salir del juego**.
+
+Por probar en un Steam Deck (avísanos cómo te va abriendo un issue):
+
+- Abrir juegos de Steam desde LiteLauncher y volver a él al cerrarlos.
+- Que la biblioteca se actualice al volver de un juego.
+- Juegos y apps de `games.json` (por ejemplo `flatpak run …` o Heroic).
 
 ## Estructura
 

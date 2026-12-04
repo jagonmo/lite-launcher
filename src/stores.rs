@@ -98,10 +98,12 @@ pub fn detect() -> Vec<Store> {
     v
 }
 
-/// En Linux / SteamOS solo Steam (Epic y otras se usan desde Heroic, que se agrega a mano).
+/// En Linux solo Steam (Epic y otras se usan desde Heroic, que se agrega a mano).
+/// En el Modo Juego de SteamOS no hay tiendas: Steam ya es la pantalla de inicio, Big Picture no
+/// aplica y `steam://exit` cerraría la sesión entera.
 #[cfg(not(windows))]
 pub fn detect() -> Vec<Store> {
-    if platform::steam_roots().is_empty() {
+    if platform::game_mode() || platform::steam_roots().is_empty() {
         return Vec::new();
     }
     vec![Store {
