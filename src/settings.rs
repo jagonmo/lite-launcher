@@ -45,6 +45,10 @@ pub struct Settings {
     pub language: LangPref,
     /// Íconos de las tiendas instaladas en la barra superior.
     pub show_stores: bool,
+    /// Archivo de la carpeta `wallpapers` usado de fondo ("" = portada del juego enfocado).
+    pub wallpaper: String,
+    /// El color de acento se toma del fondo de pantalla.
+    pub accent_sync: bool,
 }
 
 impl Default for Settings {
@@ -56,6 +60,8 @@ impl Default for Settings {
             clock_24h: true,
             language: LangPref::Auto,
             show_stores: true,
+            wallpaper: String::new(),
+            accent_sync: false,
         }
     }
 }
@@ -68,6 +74,8 @@ fn to_json(s: &Settings) -> Value {
         "clock_24h": s.clock_24h,
         "language": s.language.code(),
         "show_stores": s.show_stores,
+        "wallpaper": s.wallpaper,
+        "accent_sync": s.accent_sync,
     })
 }
 
@@ -91,6 +99,12 @@ pub fn parse(text: &str) -> Settings {
             .and_then(Value::as_str)
             .map_or(d.language, LangPref::from_code),
         show_stores: b("show_stores", d.show_stores),
+        wallpaper: v
+            .get("wallpaper")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        accent_sync: b("accent_sync", d.accent_sync),
     }
 }
 

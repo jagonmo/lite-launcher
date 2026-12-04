@@ -9,7 +9,7 @@ rust-version = "1.75"
 fontdue = "0.9"
 serde_json = "1"
 sys-locale = "0.3"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 # En Windows SDL2 se compila dentro del ejecutable: un solo .exe sin DLLs.

@@ -17,6 +17,7 @@ use crate::sound;
 use crate::status::{self, Battery, Net};
 use crate::stores::{self, Store};
 use crate::text;
+use crate::wallpaper::{self, Wall};
 use image::RgbaImage;
 use sdl2::pixels::PixelFormatEnum;
 use sdl2::rect::Rect;
@@ -26,7 +27,7 @@ use std::collections::{HashMap, HashSet};
 use std::f32::consts::PI;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 mod settings_view;
 
@@ -55,6 +56,13 @@ fn boot_clock(t: f32) -> f32 {
 }
 
 // ------------------------------------------------------------------ texturas
+
+/// Fondo de pantalla propio ya en la GPU; si es animado, el canal trae los cuadros siguientes.
+struct WallState {
+    tex: Tex,
+    frames: Option<Receiver<(RgbaImage, Duration)>>,
+    next: Instant,
+}
 
 /// Textura con su tamaño. Se destruye explícitamente (feature `unsafe_textures`).
 pub struct Tex {
@@ -322,6 +330,7 @@ pub struct App {
     shapes: HashMap<String, Tex>,
     icons: Icons,
     store_tex: Vec<Option<Tex>>,
+    wall: Option<WallState>,
     tc: TextureCreator<WindowContext>,
     pub canvas: Canvas<Window>,
 
@@ -365,6 +374,10 @@ pub struct App {
     /// Qué pidió el último cuadro animado (solo para diagnóstico).
     pub anim_reason: &'static str,
     pub focused: bool,
+    /// El ratón se apartó de todo: no se dibuja el foco hasta volver a usar flechas o el ratón.
+    mouse_away: bool,
+    /// Archivos de la carpeta de fondos (se relee al abrir Ajustes).
+    walls: Vec<String>,
     last_frame: Instant,
     /// Dispositivo usado por última vez (define los botones que se muestran).
     pub input: InputKind,
@@ -421,6 +434,7 @@ impl App {
             shapes: HashMap::new(),
             icons,
             store_tex: Vec::new(),
+            wall: None,
             tc,
             canvas,
             fonts,
@@ -457,6 +471,8 @@ impl App {
             animating: true,
             anim_reason: "inicio",
             focused: true,
+            mouse_away: false,
+            walls: Vec::new(),
             last_frame: Instant::now(),
             input: InputKind::Keyboard,
             hits: Vec::new(),
@@ -475,6 +491,7 @@ impl App {
     /// Libera todas las texturas antes de que se destruya el renderer.
     pub fn shutdown(&mut self) {
         self.store_tex.clear();
+        self.wall = None;
         self.arts.clear();
         self.texts.clear();
         self.shapes.clear();
@@ -532,6 +549,97 @@ impl App {
             self.focus = Some(Focus::Store(i));
         }
         self.dirty = true;
+    }
+
+    // ---------------------------------------------------------------- fondo
+
+    /// Carga el fondo elegido en Ajustes (o lo quita). Si el acento va sincronizado, lo toma
+    /// del fondo.
+    pub fn load_wallpaper(&mut self) {
+        self.wall = None;
+        self.dirty = true;
+        let name = self.settings.wallpaper.clone();
+        if name.is_empty() {
+            return;
+        }
+        let max = self.canvas.output_size().unwrap_or((1920, 1080));
+        let Some(w) = wallpaper::load(&wallpaper::dir().join(&name), max) else {
+            self.set_status(i18n::fill(self.s.failed, &name));
+            return;
+        };
+        if self.settings.accent_sync {
+            self.sync_accent_from(w.image());
+        }
+        let Some(tex) = upload(&self.tc, w.image()) else {
+            return;
+        };
+        self.wall = Some(match w {
+            Wall::Static(_) => WallState {
+                tex,
+                frames: None,
+                next: Instant::now(),
+            },
+            Wall::Anim {
+                first_delay,
+                frames,
+                ..
+            } => WallState {
+                tex,
+                frames: Some(frames),
+                next: Instant::now() + first_delay,
+            },
+        });
+    }
+
+    fn sync_accent_from(&mut self, img: &RgbaImage) {
+        if let Some(c) = wallpaper::accent_from(img) {
+            if c != self.settings.accent {
+                self.settings.accent = c;
+                let _ = crate::settings::save(&self.settings);
+            }
+        }
+    }
+
+    /// Cuándo toca el siguiente cuadro del fondo animado (para que el bucle despierte a tiempo).
+    pub fn next_wake(&self) -> Option<Instant> {
+        let w = self.wall.as_ref()?;
+        w.frames.as_ref()?;
+        self.focused.then_some(w.next)
+    }
+
+    /// Pasa al siguiente cuadro del fondo animado si ya toca.
+    fn advance_wallpaper(&mut self) {
+        if !self.focused {
+            return;
+        }
+        let now = Instant::now();
+        let Some(w) = self.wall.as_mut() else { return };
+        let Some(rx) = w.frames.as_ref() else { return };
+        if now < w.next {
+            return;
+        }
+        match rx.try_recv() {
+            Ok((img, d)) => {
+                let (iw, ih) = img.dimensions();
+                let same = (iw, ih) == (w.tex.w, w.tex.h);
+                let ok = same
+                    && w.tex
+                        .t
+                        .as_mut()
+                        .is_some_and(|t| t.update(None, img.as_raw(), (iw * 4) as usize).is_ok());
+                if !ok {
+                    if let Some(t) = upload(&self.tc, &img) {
+                        w.tex = t;
+                    }
+                }
+                // Si el equipo se atrasó, no intentar recuperar los cuadros perdidos.
+                w.next = (w.next + d).max(now);
+                self.dirty = true;
+            }
+            // El hilo aún decodifica: reintentar enseguida.
+            Err(std::sync::mpsc::TryRecvError::Empty) => w.next = now + Duration::from_millis(5),
+            Err(_) => w.frames = None,
+        }
     }
 
     // ---------------------------------------------------------------- tiendas
@@ -613,6 +721,9 @@ impl App {
 
     /// Botón X (□ / Y en Nintendo), tecla X o clic derecho: cerrar la tienda enfocada.
     pub fn secondary(&mut self) {
+        if self.reveal_focus() {
+            return;
+        }
         if let (Screen::Home, Some(Focus::Store(i))) = (self.screen, self.focus) {
             self.close_store(i);
         }
@@ -815,6 +926,11 @@ impl App {
             self.hover = hit;
             self.dirty = true;
         }
+        // Al apartar el ratón se apaga el resaltado (con flechas o control sigue visible).
+        if hit.is_none() != self.mouse_away {
+            self.mouse_away = hit.is_none();
+            self.dirty = true;
+        }
         match hit {
             Some(Hit::Card(f)) if self.screen == Screen::Home && self.focus != Some(f) => {
                 self.focus = Some(f);
@@ -858,12 +974,39 @@ impl App {
             }
             Screen::Settings => Screen::Home,
         };
+        if self.screen == Screen::Settings {
+            self.walls = wallpaper::list();
+        }
+        self.mouse_away = false;
         self.set_since = Instant::now();
         self.dirty = true;
     }
 
+    /// Vuelve a mostrar el foco oculto por el ratón. Devuelve true si estaba oculto: esa
+    /// pulsación solo lo muestra (para no lanzar algo que no se veía seleccionado).
+    fn reveal_focus(&mut self) -> bool {
+        if self.mouse_away {
+            self.mouse_away = false;
+            self.dirty = true;
+            return true;
+        }
+        false
+    }
+
+    /// Foco tal como se dibuja (ninguno si el ratón se apartó).
+    fn shown_focus(&self) -> Option<Focus> {
+        if self.mouse_away {
+            None
+        } else {
+            self.focus
+        }
+    }
+
     /// Botón A / Enter.
     pub fn confirm(&mut self) {
+        if self.reveal_focus() {
+            return;
+        }
         match self.screen {
             Screen::Home => self.launch_focused(),
             Screen::Settings => self.settings_confirm(),
@@ -880,6 +1023,9 @@ impl App {
     }
 
     pub fn step(&mut self, d: Dir) {
+        if self.reveal_focus() {
+            return;
+        }
         match self.screen {
             Screen::Home => self.home_step(d),
             Screen::Settings => self.settings_step(d),
@@ -906,6 +1052,7 @@ impl App {
 
     /// Recoge lo que terminaron de cargar los hilos y el estado de red.
     pub fn poll_background(&mut self) {
+        self.advance_wallpaper();
         while let Ok(run) = self.store_ch.1.try_recv() {
             if run.len() == self.store_run.len() && run != self.store_run {
                 self.store_run = run;
@@ -1286,7 +1433,21 @@ impl App {
 
         // 1) Fondo difuminado del juego enfocado, con fundido al cambiar.
         let bg_a = intro(ui_t, T_LOGO_OUT, 0.8);
-        if let Some(gi) = self.focus.and_then(|f| self.game_at(f)) {
+        if let Some(w) = self.wall.as_mut() {
+            // Fondo propio: cubre la pantalla recortando lo que sobre, sin deformar.
+            let k = (l.w / w.tex.w as f32).max(l.h / w.tex.h as f32);
+            let (ww, wh) = (w.tex.w as f32 * k, w.tex.h as f32 * k);
+            blit(
+                &mut self.canvas,
+                &mut w.tex,
+                (l.w - ww) / 2.0,
+                (l.h - wh) / 2.0,
+                ww,
+                wh,
+                bg_a,
+                (255, 255, 255),
+            );
+        } else if let Some(gi) = self.focus.and_then(|f| self.game_at(f)) {
             let key = self.art(Kind::Background, gi, 128.0, 72.0, 0.0);
             if self.bg_key.as_ref() != Some(&key) && self.arts.contains_key(&key) {
                 self.bg_prev = self.bg_key.replace(key);
@@ -1294,11 +1455,12 @@ impl App {
             }
         }
         let cross = clamp01(now.duration_since(self.bg_since).as_secs_f32() / 0.35);
-        if cross < 1.0 {
+        let game_bg = self.wall.is_none();
+        if cross < 1.0 && game_bg {
             self.animating = true;
             self.anim_reason = "fondo";
         }
-        if let Some(k) = self.bg_prev.clone() {
+        if let Some(k) = self.bg_prev.clone().filter(|_| game_bg) {
             if let Some(tx) = self.arts.get_mut(&k) {
                 blit(
                     &mut self.canvas,
@@ -1312,7 +1474,7 @@ impl App {
                 );
             }
         }
-        if let Some(k) = self.bg_key.clone() {
+        if let Some(k) = self.bg_key.clone().filter(|_| game_bg) {
             if let Some(tx) = self.arts.get_mut(&k) {
                 blit(
                     &mut self.canvas,
@@ -1332,7 +1494,9 @@ impl App {
             (BG.1 as f32 * 0.82 + acc.1 as f32 * 0.18) as u8,
             (BG.2 as f32 * 0.82 + acc.2 as f32 * 0.18) as u8,
         );
-        fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, tint, 0.78 * bg_a);
+        // Velo para que el texto se lea; más ligero sobre un fondo propio para que se vea.
+        let veil = if self.wall.is_some() { 0.5 } else { 0.78 };
+        fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, tint, veil * bg_a);
 
         // 2) Contenido (desplazado verticalmente).
         if self.games.is_empty() {
@@ -1408,7 +1572,7 @@ impl App {
             let p = intro(ui_t, 2.2, 0.6);
             let (x, y, w, h) = l.feat;
             let y = y - ps + 50.0 * sc * (1.0 - p);
-            let sel = self.focus == Some(Focus::Feature);
+            let sel = self.shown_focus() == Some(Focus::Feature);
             self.card(Kind::Feature, gi, x, y, w, h, 22.0 * sc, sel, p);
             let g = self.games[gi].clone();
             let tag = if g.last_played > 0 {
@@ -1508,7 +1672,7 @@ impl App {
             let (x, w, h) = l.side;
             let x = x + 80.0 * sc * (1.0 - p);
             let y = l.side_y(k) - ps;
-            let sel = self.focus == Some(Focus::Side(k));
+            let sel = self.shown_focus() == Some(Focus::Side(k));
             self.card(Kind::Side, gi, x, y, w, h, 18.0 * sc, sel, p);
             self.hits.push((Hit::Card(Focus::Side(k)), (x, y, w, h)));
             let g = self.games[gi].clone();
@@ -1566,7 +1730,7 @@ impl App {
                 }
                 self.hits
                     .push((Hit::Card(Focus::Row(r, c)), (x, cy, l.cw, l.ch)));
-                if self.focus == Some(Focus::Row(r, c)) {
+                if self.shown_focus() == Some(Focus::Row(r, c)) {
                     sel_draw = Some((c, gi, x));
                     continue; // se dibuja al final, encima
                 }
@@ -1720,7 +1884,7 @@ impl App {
         for i in 0..n {
             let x = x0 + i as f32 * (sz + gap);
             let y = cy - sz / 2.0;
-            let sel = self.focus == Some(Focus::Store(i));
+            let sel = self.shown_focus() == Some(Focus::Store(i));
             if sel {
                 let b = 5.0 * sc;
                 let ring = self.shape(format!("sring:{sz:.0}"), || {

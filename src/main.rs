@@ -16,6 +16,7 @@ mod status;
 mod stores;
 mod text;
 mod ui;
+mod wallpaper;
 
 use input::InputKind;
 use library::{Art, Game, Launch};
@@ -325,6 +326,9 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
         if let Some(u) = app.status_until {
             timeout = timeout.min(u.saturating_duration_since(now));
         }
+        if let Some(t) = app.next_wake() {
+            timeout = timeout.min(t.saturating_duration_since(now));
+        }
         if let Some(e) = pump.wait_event_timeout(timeout.as_millis().max(1) as u32) {
             if !handle(app, &mut inp, e, gcs, &mut pads, mouse) {
                 return;
@@ -546,6 +550,7 @@ fn main() {
     let wake: std::sync::Arc<dyn Fn() + Send + Sync> =
         std::sync::Arc::new(waker(events.event_sender()));
     app.set_stores(stores::detect(), Some(wake));
+    app.load_wallpaper();
     if has("--demo") {
         app.set_games(demo_games());
     } else {
