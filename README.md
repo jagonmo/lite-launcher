@@ -44,10 +44,12 @@ En Linux usa el SDL2 del sistema (`libsdl2-2.0-0` en Debian/Ubuntu; SteamOS ya l
 | X (□ en PlayStation, Y en Nintendo) | tecla X / clic derecho | Cerrar la tienda seleccionada |
 | Menú / Start (＋ en Nintendo) | Esc en Inicio · engrane ⚙ | Abrir o cerrar Ajustes |
 | —                   | pasar el ratón         | Ilumina la tarjeta u opción como si la eligieras con flechas |
+| —                   | clic / toque en la barra inferior | Los botones de abajo (Jugar, Ajustes…) se pueden pulsar |
 
 ## Fondos de pantalla
 
-Copia imágenes a la carpeta `wallpapers` (junto a `settings.json`; Ajustes → Fondo de pantalla →
+Incluye cuatro fondos originales: Aurora (animado), Nebulosa, Dunas y Ondas. Además puedes
+copiar imágenes a la carpeta `wallpapers` (junto a `settings.json`; Ajustes → Fondo de pantalla →
 "Abrir carpeta de fondos" la abre) y elígelas en Ajustes con izquierda/derecha.
 
 - Fijos: PNG, JPG, BMP y WebP. Se reducen al tamaño de la pantalla para no gastar memoria.

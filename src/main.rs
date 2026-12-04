@@ -631,8 +631,8 @@ fn main() {
         }
         // --hover x:y  simula el puntero del ratón en esa posición.
         if let Some((hx, hy)) = arg_after(&args, "--hover").and_then(|v| v.split_once(':')) {
-            app.render();
             app.set_input(InputKind::Keyboard);
+            app.render();
             app.hover(hx.parse().unwrap_or(0), hy.parse().unwrap_or(0));
         }
         // Esperar a que cargue el arte y a que terminen los desplazamientos.
