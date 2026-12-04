@@ -130,7 +130,7 @@ pub fn add(config: &Path, path: &str, name: Option<&str>) -> Result<String, Stri
     }
     let games = root
         .as_object_mut()
-        .ok_or("formato inesperado")?
+        .ok_or("unexpected format")?
         .entry("games")
         .or_insert_with(|| json!([]))
         .as_array_mut()
@@ -155,6 +155,39 @@ pub fn add(config: &Path, path: &str, name: Option<&str>) -> Result<String, Stri
     let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
     fs::write(config, text + "\n").map_err(|e| format!("{}: {e}", config.display()))?;
     Ok(name)
+}
+
+/// Removes every entry with this `path`. Returns whether something was removed.
+pub fn remove(config: &Path, path: &str) -> Result<bool, String> {
+    let text = fs::read_to_string(config).map_err(|e| format!("{}: {e}", config.display()))?;
+    let mut root: Value = serde_json::from_str(&text)
+        .map_err(|e| format!("{} is not valid JSON: {e}", config.display()))?;
+    let list = match &mut root {
+        Value::Array(a) => a,
+        v => match v.get_mut("games").and_then(Value::as_array_mut) {
+            Some(a) => a,
+            None => return Ok(false),
+        },
+    };
+    let before = list.len();
+    list.retain(|g| g.get("path").and_then(Value::as_str).map(str::trim) != Some(path.trim()));
+    if list.len() == before {
+        return Ok(false);
+    }
+    let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
+    fs::write(config, text + "\n").map_err(|e| format!("{}: {e}", config.display()))?;
+    Ok(true)
+}
+
+/// Path that identifies a manual entry in `games.json` (to remove it), if the game is one.
+pub fn entry_path(g: &Game) -> Option<&str> {
+    if !g.id.starts_with("pc:") {
+        return None;
+    }
+    match &g.launch {
+        Launch::Exec { program, .. } => Some(program),
+        Launch::Uri(u) => Some(u),
+    }
 }
 
 #[cfg(test)]
@@ -224,5 +257,26 @@ mod tests {
         fs::write(&cfg, "{ roto").unwrap();
         assert!(add(&cfg, "/x", None).is_err()); // does not overwrite a file the user broke
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remove_keeps_other_entries_and_keys() {
+        let dir = std::env::temp_dir().join(format!("ll-remove-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let cfg = dir.join("games.json");
+        fs::write(
+            &cfg,
+            r#"{ "games": [ {"path": "/a"}, {"path": "/b", "name": "B"} ], "note": 1 }"#,
+        )
+        .unwrap();
+        assert!(remove(&cfg, "/a").unwrap());
+        assert!(!remove(&cfg, "/zzz").unwrap());
+        let v: Value = serde_json::from_str(&fs::read_to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(v["games"].as_array().unwrap().len(), 1);
+        assert_eq!(v["note"], 1);
+        let g = &load(&cfg)[0];
+        assert_eq!(entry_path(g), Some("/b"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

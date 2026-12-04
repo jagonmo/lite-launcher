@@ -29,7 +29,7 @@ cargo run --release -- --demo --size 1920x1080 --screenshot out.bmp --at 10 --fo
 ```
 
 Other screenshot flags: `--no-boot`, `--status`, `--settings <sec>[:<item>]`,
-`--store-running N`, `--hover x:y`, `--menu`, `--arrange [--moves RRD]`, `--net ethernet|wifi:N|wifi-none|wifi-off|airplane` (+ `--bt on|off`), `--focus feature|side:N|row:R:C|store:N`.
+`--store-running N`, `--hover x:y`, `--menu`, `--arrange [--moves RRD]`, `--browse [folder]`, `--net ethernet|wifi:N|wifi-none|wifi-off|airplane` (+ `--bt on|off`), `--focus feature|side:N|row:R:C|store:N`.
 Env vars: `LITELAUNCHER_TRACE=1` (why each frame redraws), `LITELAUNCHER_LANG=en-US|es-MX`,
 `LITELAUNCHER_CONFIG=<games.json>` (isolates config — use a temp path when testing so you
 don't touch the user's real `games.json`/`settings.json`/`state.json`),
@@ -64,6 +64,7 @@ src/ui.rs              `App`: all state, layout (`Lay`), navigation (`Focus`/`Di
                        texture caches, boot animation, top bar, footer glyphs
 src/ui/settings_view.rs  Settings screen (sections, items, accent/hue/toggles, about)
 src/ui/game_menu.rs    Per-game menu (X) and favorites: add/remove, arrange mode
+src/ui/file_browser.rs Controller-friendly file browser to add games/apps to games.json
 src/library/           Game sources: mod.rs (Game, Launch, Art, scan_all, launch),
                        steam.rs, epic.rs, custom.rs (games.json), vdf.rs (Valve KeyValues)
 src/stores.rs          Store shortcuts in the top bar (open/close/running/icon)

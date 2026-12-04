@@ -117,6 +117,7 @@ From the gear ⚙ next to the clock, the Menu/Start button or Esc:
   24 h / 12 h clock, store shortcuts on or off and (Windows) closing Steam after playing.
 - **Wallpaper:** a built-in wallpaper, one from the `wallpapers` folder, or the focused game's art
   (default), and whether the accent color comes from the wallpaper.
+- **Library:** add a game or app with the file browser.
 - **Language:** automatic (system language), Spanish or English.
 - **About:** version and config folder.
 
@@ -153,11 +154,16 @@ Redistributables, Proton and Steam's Linux runtimes, Epic DLC and incomplete ins
 
 ## Adding games or apps by hand (Moonlight, Cartridges, standalone .exe…)
 
-There are three ways, and all of them write to the same `games.json` file:
+There are four ways, and all of them write to the same `games.json` file:
 
-1. **Drag and drop** an `.exe`, shortcut (`.lnk`) or AppImage onto the LiteLauncher window.
-2. **Command line:** `LiteLauncher.exe --add "D:\Games\MyGame\game.exe" --name "My game"`
-3. **Edit `games.json`** by hand (for arguments, working folder or commands like `flatpak`).
+1. **From LiteLauncher:** Settings → Library → "Add a game or app…" opens a file browser you can
+   use with the controller. It starts at the usual places (Desktop, Start menu, Program Files,
+   Downloads, every drive) and only lists folders and things that can be launched (`.exe`,
+   `.lnk`, `.url`, `.bat`, `.cmd`, `.gfnpc`; on Linux AppImages, scripts and executables). A adds
+   the selected file, B goes up a folder.
+2. **Drag and drop** an `.exe`, shortcut (`.lnk`) or AppImage onto the LiteLauncher window.
+3. **Command line:** `LiteLauncher.exe --add "D:\Games\MyGame\game.exe" --name "My game"`
+4. **Edit `games.json`** by hand (for arguments, working folder or commands like `flatpak`).
 
 Where `games.json` lives (`--config` prints the exact path):
 
@@ -192,7 +198,9 @@ Format (see also `games.example.json`):
 
 On Windows, shortcuts (`.lnk`, `.url`), `.bat` files and programs that need administrator rights
 are opened through the shell, so the usual UAC prompt appears.
-Changes to the file show up when you return to the launcher, or by pressing **Y**.
+Changes to the file show up when you return to the launcher, or by pressing **Y**. To remove a
+game or app you added, press X on it → "Remove from LiteLauncher" (only the `games.json` entry is
+removed, never the program).
 
 ## Building locally
 

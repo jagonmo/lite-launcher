@@ -103,9 +103,16 @@ original order for cancel) reuses `nav_target`: each move swaps the focused favo
 in that direction (`fav_pos` maps a focus to its position in the order) and rebuilds the home,
 keeping the moved game focused. A saves, B restores.
 
+### Adding games from the UI (`ui/file_browser.rs`)
+
+Settings → Library opens `Screen::Browser`: a list of starting places (Desktop, Start menu, Program
+Files, Downloads, drives) and then folder contents, showing only folders and launchable files
+(`is_launchable`). Picking a file calls `library::custom::add`, rescans and focuses the new entry.
+Manual entries can be removed from the game menu (`custom::remove`, matched by `entry_path`).
+
 ### Settings (`ui/settings_view.rs`)
 
-Fixed sections (Appearance, Wallpaper, Language, About). Each section is a list of `Item`;
+Fixed sections (Appearance, Wallpaper, Library, Language, About). Each section is a list of `Item`;
 `adjust(item, ±1)` handles left/right and `activate(item)` handles A/Enter/click. Every change
 goes through `apply_settings()`, which saves `settings.json` immediately, switches the language
 (clearing the text cache) and redraws.
