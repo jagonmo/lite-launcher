@@ -156,11 +156,13 @@ fn handle(
             WindowEvent::FocusGained => {
                 // Back from a game (or just started): refresh in case something changed.
                 app.focused = true;
+                app.focus_regained();
                 app.rescan();
                 app.refresh_stores(&[0, 3000]);
             }
             WindowEvent::FocusLost => {
                 app.focused = false;
+                app.release_memory();
                 inp.held = None;
                 inp.stick = None;
             }

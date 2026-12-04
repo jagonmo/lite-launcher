@@ -83,21 +83,35 @@ fn steam_silent(uri: &str) -> Option<bool> {
     if !exe.is_file() {
         return None;
     }
-    let args = [
-        "-silent".to_string(),
-        "-applaunch".to_string(),
-        id.to_string(),
-    ];
-    Some(crate::platform::run_program(
-        &exe.to_string_lossy(),
-        &args,
-        Some(&root),
-    ))
+    let id = id.to_string();
+    // Without internet, Steam would stop to ask about offline mode: check first (on a thread,
+    // since it can take up to 2 s) and start it straight in offline mode. Only matters when
+    // Steam is not running yet; a running Steam just forwards -applaunch.
+    std::thread::spawn(move || {
+        let offline = !crate::platform::steam_active() && !crate::platform::steam_reachable();
+        crate::platform::run_program(
+            &exe.to_string_lossy(),
+            &steam_args(&id, offline),
+            Some(&root),
+        );
+    });
+    Some(true)
 }
 
 #[cfg(not(windows))]
 fn steam_silent(_uri: &str) -> Option<bool> {
     None
+}
+
+/// Arguments for `steam.exe`: silent start, offline mode if there is no internet, then the game.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn steam_args(id: &str, offline: bool) -> Vec<String> {
+    let mut v = vec!["-silent".to_string()];
+    if offline {
+        v.push("-offlinemode".into());
+    }
+    v.extend(["-applaunch".to_string(), id.to_string()]);
+    v
 }
 
 /// `steam://rungameid/620` → `620` (numeric Steam appids only).
@@ -125,6 +139,18 @@ pub fn launch(game: &Game) -> bool {
 
 #[cfg(test)]
 mod launch_tests {
+    #[test]
+    fn steam_args_offline_or_not() {
+        assert_eq!(
+            super::steam_args("620", false),
+            ["-silent", "-applaunch", "620"]
+        );
+        assert_eq!(
+            super::steam_args("620", true),
+            ["-silent", "-offlinemode", "-applaunch", "620"]
+        );
+    }
+
     #[test]
     fn steam_appid_parsing() {
         assert_eq!(super::steam_appid("steam://rungameid/620"), Some("620"));

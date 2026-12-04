@@ -31,6 +31,7 @@ pub(super) enum Item {
     BootSound,
     Clock,
     Stores,
+    CloseSteam,
     WallPick,
     WallSync,
     WallFolder,
@@ -39,14 +40,21 @@ pub(super) enum Item {
 
 pub(super) fn items(sec: usize) -> Vec<Item> {
     match sec {
-        0 => vec![
-            Item::Accent,
-            Item::Hue,
-            Item::BootAnim,
-            Item::BootSound,
-            Item::Clock,
-            Item::Stores,
-        ],
+        0 => {
+            let mut v = vec![
+                Item::Accent,
+                Item::Hue,
+                Item::BootAnim,
+                Item::BootSound,
+                Item::Clock,
+                Item::Stores,
+            ];
+            // Closing Steam after playing only exists on Windows (on SteamOS Steam is the session).
+            if cfg!(windows) {
+                v.push(Item::CloseSteam);
+            }
+            v
+        }
         1 => vec![Item::WallPick, Item::WallSync, Item::WallFolder],
         2 => vec![
             Item::Lang(LangPref::Auto),
@@ -133,6 +141,7 @@ impl App {
             Item::BootSound => self.settings.boot_sound = dir > 0,
             Item::Clock => self.settings.clock_24h = dir < 0,
             Item::Stores => self.settings.show_stores = dir > 0,
+            Item::CloseSteam => self.settings.close_steam = dir > 0,
             Item::WallPick => {
                 self.cycle_wallpaper(dir);
                 return true;
@@ -186,6 +195,7 @@ impl App {
             Item::BootSound => self.settings.boot_sound = !self.settings.boot_sound,
             Item::Clock => self.settings.clock_24h = !self.settings.clock_24h,
             Item::Stores => self.settings.show_stores = !self.settings.show_stores,
+            Item::CloseSteam => self.settings.close_steam = !self.settings.close_steam,
             Item::WallPick => return self.cycle_wallpaper(1),
             Item::WallSync => {
                 self.set_sync(!self.settings.accent_sync);
@@ -409,10 +419,11 @@ impl App {
             match it {
                 Item::Accent => self.draw_accent_row(lx, y, row_w, sc, p),
                 Item::Hue => self.draw_hue_row(lx, y, row_w, sc, p),
-                Item::BootAnim | Item::BootSound | Item::Stores => {
+                Item::BootAnim | Item::BootSound | Item::Stores | Item::CloseSteam => {
                     let (label, on) = match it {
                         Item::BootAnim => (s.boot_anim, self.settings.boot_animation),
                         Item::BootSound => (s.boot_sound, self.settings.boot_sound),
+                        Item::CloseSteam => (s.close_steam, self.settings.close_steam),
                         _ => (s.stores, self.settings.show_stores),
                     };
                     let (_, th) = self.text_size(label, 28.0 * sc, false);
@@ -740,7 +751,7 @@ mod tests {
 
     #[test]
     fn sections() {
-        assert_eq!(items(0).len(), 6);
+        assert_eq!(items(0).len(), if cfg!(windows) { 7 } else { 6 });
         assert_eq!(items(1).len(), 3);
         assert_eq!(items(2).len(), 3);
         assert!(items(SEC_ABOUT).is_empty());

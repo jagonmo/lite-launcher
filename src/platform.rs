@@ -22,6 +22,65 @@ pub fn steam_roots() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Steam is running right now (Steam writes its pid to the registry and clears it on exit).
+/// After a Steam crash the pid can be stale; callers only use this to be more careful.
+#[cfg(windows)]
+pub fn steam_active() -> bool {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Valve\Steam\ActiveProcess")
+        .and_then(|k| k.get_value::<u32, _>("pid"))
+        .is_ok_and(|pid| pid != 0)
+}
+
+#[cfg(not(windows))]
+pub fn steam_active() -> bool {
+    false
+}
+
+/// App id of the Steam game running now (`None` if none or unknown).
+#[cfg(windows)]
+pub fn steam_running_app() -> Option<u32> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Valve\Steam")
+        .and_then(|k| k.get_value::<u32, _>("RunningAppID"))
+        .ok()
+        .filter(|&id| id != 0)
+}
+
+/// Whether Steam's servers can be reached. Blocks up to ~2 s: call it off the main thread.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn steam_reachable() -> bool {
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let ok = ("steamcommunity.com", 443)
+            .to_socket_addrs()
+            .ok()
+            .and_then(|mut a| a.next())
+            .is_some_and(|a| TcpStream::connect_timeout(&a, Duration::from_millis(1500)).is_ok());
+        let _ = tx.send(ok);
+    });
+    // DNS has no timeout of its own: give up after 2 s and assume offline.
+    rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
+}
+
+/// Asks the OS to take back the memory this process is no longer using (called while a game
+/// is in the foreground, after the texture caches are dropped).
+#[cfg(windows)]
+pub fn trim_memory() {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    // SAFETY: (usize::MAX, usize::MAX) on the current process means "trim the working set".
+    unsafe {
+        SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn trim_memory() {}
+
 #[cfg(not(windows))]
 pub fn steam_roots() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {

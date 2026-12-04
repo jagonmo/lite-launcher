@@ -49,6 +49,8 @@ pub struct Settings {
     pub wallpaper: String,
     /// The accent color is taken from the wallpaper.
     pub accent_sync: bool,
+    /// Windows: close Steam when you come back from a Steam game, if LiteLauncher started it.
+    pub close_steam: bool,
 }
 
 impl Default for Settings {
@@ -62,6 +64,7 @@ impl Default for Settings {
             show_stores: true,
             wallpaper: String::new(),
             accent_sync: false,
+            close_steam: true,
         }
     }
 }
@@ -76,6 +79,7 @@ fn to_json(s: &Settings) -> Value {
         "show_stores": s.show_stores,
         "wallpaper": s.wallpaper,
         "accent_sync": s.accent_sync,
+        "close_steam": s.close_steam,
     })
 }
 
@@ -105,6 +109,7 @@ pub fn parse(text: &str) -> Settings {
             .unwrap_or_default()
             .to_owned(),
         accent_sync: b("accent_sync", d.accent_sync),
+        close_steam: b("close_steam", d.close_steam),
     }
 }
 
