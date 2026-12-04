@@ -199,6 +199,9 @@ uses another `games.json`.
 
 ## Structure
 
+More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how it works) and
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (tests, screenshots, CI and releases).
+
 ```
 src/
   main.rs           window, events, controller/keyboard/mouse and command-line options
@@ -226,4 +229,5 @@ src/
 
 ## Next steps
 
-Arrangeable favorites (X menu and arrange mode) and translations in `lang/*.json` files.
+Arrangeable favorites (X menu and arrange mode), Epic on Linux through Heroic and translations in
+`lang/*.json` files.
