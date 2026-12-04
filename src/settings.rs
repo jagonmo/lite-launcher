@@ -43,6 +43,8 @@ pub struct Settings {
     pub clock_24h: bool,
     /// Idioma de la interfaz.
     pub language: LangPref,
+    /// Íconos de las tiendas instaladas en la barra superior.
+    pub show_stores: bool,
 }
 
 impl Default for Settings {
@@ -53,6 +55,7 @@ impl Default for Settings {
             boot_sound: true,
             clock_24h: true,
             language: LangPref::Auto,
+            show_stores: true,
         }
     }
 }
@@ -64,6 +67,7 @@ fn to_json(s: &Settings) -> Value {
         "boot_sound": s.boot_sound,
         "clock_24h": s.clock_24h,
         "language": s.language.code(),
+        "show_stores": s.show_stores,
     })
 }
 
@@ -86,6 +90,7 @@ pub fn parse(text: &str) -> Settings {
             .get("language")
             .and_then(Value::as_str)
             .map_or(d.language, LangPref::from_code),
+        show_stores: b("show_stores", d.show_stores),
     }
 }
 

@@ -41,8 +41,20 @@ En Linux usa el SDL2 del sistema (`libsdl2-2.0-0` en Debian/Ubuntu; SteamOS ya l
 | A (✕ en PlayStation, B en Nintendo) | Enter / clic | Jugar · cambiar una opción |
 | B (○ en PlayStation, A en Nintendo) | Esc / Retroceso | Volver |
 | Y (△, X en Nintendo) | F5                    | Volver a escanear   |
+| X (□ en PlayStation, Y en Nintendo) | tecla X / clic derecho | Cerrar la tienda seleccionada |
 | Menú / Start (＋ en Nintendo) | Esc en Inicio · engrane ⚙ | Abrir o cerrar Ajustes |
 | —                   | pasar el ratón         | Ilumina la tarjeta u opción como si la eligieras con flechas |
+
+## Tiendas
+
+Junto al título hay íconos pequeños de las tiendas instaladas (Steam, Epic Games y la app de
+Xbox en Windows; Steam en Linux). Sube desde "Continuar jugando" para llegar a ellos:
+
+- **A / Enter / clic:** abre la tienda (Steam en modo Big Picture, cómodo con control).
+- **X / tecla X / clic derecho:** la cierra. Un punto debajo del ícono indica que está abierta.
+- Al volver a LiteLauncher la biblioteca se actualiza sola, así que lo que descargaste aparece.
+
+Los íconos se toman de las tiendas instaladas en tu equipo.
 
 ## Ajustes
 
@@ -50,6 +62,7 @@ Desde el engrane ⚙ junto al reloj, el botón Menú/Start o Esc:
 
 - **Apariencia:** color de acento (8 colores o tono personalizado con barra), animación de
   inicio, sonido del latido y reloj de 24 h / 12 h.
+- **Accesos a tiendas:** mostrar u ocultar los íconos de tiendas de la barra superior.
 - **Idioma:** automático (idioma del sistema), español o inglés.
 - **Acerca de:** versión y carpeta de configuración.
 
@@ -62,7 +75,8 @@ también puedes editar a mano:
   "boot_animation": true,
   "boot_sound": true,
   "clock_24h": true,
-  "language": "auto"
+  "language": "auto",
+  "show_stores": true
 }
 ```
 
