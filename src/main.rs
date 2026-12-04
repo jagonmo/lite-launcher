@@ -603,6 +603,24 @@ fn main() {
                 }
             }
         }
+        // --net ethernet|wifi:N|wifi-none|wifi-off|airplane|none [--bt on|off]: fixed network icons.
+        if let Some(v) = arg_after(&args, "--net") {
+            use status::Link;
+            let link = match v.as_str() {
+                "ethernet" => Link::Ethernet,
+                "wifi-none" => Link::WifiDisconnected,
+                "wifi-off" => Link::WifiOff,
+                "airplane" => Link::Airplane,
+                w if w.starts_with("wifi") => Link::Wifi(
+                    w.split_once(':')
+                        .and_then(|(_, n)| n.parse().ok())
+                        .unwrap_or(3),
+                ),
+                _ => Link::Unknown,
+            };
+            let bt = arg_after(&args, "--bt").map(|b| b == "on");
+            app.force_net(status::Net { link, bt });
+        }
         if has("--status") {
             app.set_status(i18n::fill(app.s.launching, "Portal 2"));
         }
