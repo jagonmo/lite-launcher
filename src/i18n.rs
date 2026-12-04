@@ -15,6 +15,8 @@ pub struct Strings {
     pub refresh: &'static str,
     pub launching: &'static str, // "{}" = nombre del juego
     pub failed: &'static str,
+    pub added: &'static str,
+    pub add_failed: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -26,6 +28,8 @@ const EN: Strings = Strings {
     refresh: "Refresh",
     launching: "Launching {}…",
     failed: "Couldn't launch {}",
+    added: "Added {}",
+    add_failed: "Couldn't add {}",
 };
 
 const ES: Strings = Strings {
@@ -37,6 +41,8 @@ const ES: Strings = Strings {
     refresh: "Actualizar",
     launching: "Iniciando {}…",
     failed: "No se pudo iniciar {}",
+    added: "Agregado: {}",
+    add_failed: "No se pudo agregar {}",
 };
 
 /// "es-MX", "es_ES.UTF-8", "es" -> Es; cualquier otro -> En.

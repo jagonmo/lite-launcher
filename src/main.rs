@@ -8,7 +8,7 @@ mod library;
 mod platform;
 mod text;
 
-use library::Game;
+use library::{Game, Launch};
 use sdl2::controller::{Axis, Button, GameController};
 use sdl2::event::{Event, WindowEvent};
 use sdl2::keyboard::Keycode;
@@ -36,7 +36,7 @@ fn platform_color(p: &str) -> (u8, u8, u8) {
     match p {
         "Steam" => (102, 192, 244),
         "Epic" => (200, 200, 200),
-        _ => DIM,
+        _ => (186, 160, 255), // agregados a mano ("PC" u otra etiqueta)
     }
 }
 
@@ -143,6 +143,21 @@ impl App {
             .and_then(|k| self.games.iter().position(|g| g.launch == k))
             .unwrap_or(0);
         self.dirty = true;
+    }
+
+    fn add_custom(&mut self, path: &str) {
+        match library::custom::add(&platform::config_file(), path, None) {
+            Ok(name) => {
+                self.rescan();
+                let is_it =
+                    |g: &Game| matches!(&g.launch, Launch::Exec { program, .. } if program == path);
+                if let Some(i) = self.games.iter().position(is_it) {
+                    self.sel = i;
+                }
+                self.set_status(i18n::fill(self.s.added, &name));
+            }
+            Err(e) => self.set_status(format!("{} ({e})", i18n::fill(self.s.add_failed, path))),
+        }
     }
 
     fn set_status(&mut self, msg: String) {
@@ -337,8 +352,8 @@ impl App {
             }
             let _ = self.canvas.fill_rect(rc);
 
-            let plat = self.games[i].platform;
-            let key = self.ensure_small(plat, platform_color(plat), f_small);
+            let plat = self.games[i].platform.clone();
+            let key = self.ensure_small(&plat, platform_color(&plat), f_small);
             let plat_h = self.small.get(&key).map_or(0, |t| t.h as i32);
             if let Some(t) = self.small.get(&key) {
                 draw(&mut self.canvas, t, rc.x() + pad, rc.y() + pad, None);
@@ -439,6 +454,8 @@ impl App {
             Event::ControllerDeviceRemoved { which, .. } => {
                 pads.retain(|c| c.instance_id() != which)
             }
+            // Arrastrar un .exe / acceso directo a la ventana lo agrega a games.json.
+            Event::DropFile { filename, .. } => self.add_custom(&filename),
             _ if !self.focused => {}
             Event::ControllerButtonDown { button, .. } => match button {
                 Button::DPadUp => self.press(Dir::Up),
@@ -576,10 +593,24 @@ fn demo_games() -> Vec<Game> {
     .into_iter()
     .map(|(n, p)| Game {
         name: n.into(),
-        platform: p,
-        launch: String::new(),
+        platform: p.into(),
+        launch: Launch::Uri(String::new()),
     })
     .collect()
+}
+
+/// Mensaje para las opciones de línea de comandos: consola y, en Windows, también ventana
+/// (el .exe de release no tiene consola).
+fn notify(msg: &str) {
+    println!("{msg}");
+    if cfg!(all(windows, not(debug_assertions))) {
+        let _ = sdl2::messagebox::show_simple_message_box(
+            sdl2::messagebox::MessageBoxFlag::INFORMATION,
+            "LiteLauncher",
+            msg,
+            None,
+        );
+    }
 }
 
 fn fail(msg: &str) -> ! {
@@ -596,6 +627,54 @@ fn fail(msg: &str) -> ! {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a == f);
+
+    // --add <ruta> [--name <nombre>]: agrega un ejecutable/acceso directo a games.json y sale.
+    if let Some(i) = args.iter().position(|a| a == "--add") {
+        let Some(path) = args.get(i + 1) else {
+            notify("Uso: litelauncher --add <ruta> [--name <nombre>]");
+            std::process::exit(2)
+        };
+        let name = args
+            .iter()
+            .position(|a| a == "--name")
+            .and_then(|j| args.get(j + 1));
+        let cfg = platform::config_file();
+        match library::custom::add(&cfg, path, name.map(String::as_str)) {
+            Ok(n) => notify(&format!("\"{n}\" -> {}", cfg.display())),
+            Err(e) => {
+                notify(&format!("Error: {e}"));
+                std::process::exit(1)
+            }
+        }
+        return;
+    }
+
+    if has("--config") {
+        notify(&platform::config_file().display().to_string());
+        return;
+    }
+
+    // --launch "<nombre>": abre un juego por nombre (útil para accesos directos) y sale.
+    if let Some(i) = args.iter().position(|a| a == "--launch") {
+        let wanted = args
+            .get(i + 1)
+            .map(|s| s.to_lowercase())
+            .unwrap_or_default();
+        let games = library::scan_all();
+        match games.iter().find(|g| g.name.to_lowercase() == wanted) {
+            Some(g) if library::launch(g) => {
+                // Dar tiempo a que el proceso hijo arranque antes de salir.
+                std::thread::sleep(Duration::from_millis(500));
+                return;
+            }
+            Some(g) => notify(&format!("No se pudo iniciar {}", g.name)),
+            None => notify(&format!(
+                "No se encontró \"{}\". Usa --list para ver los nombres.",
+                args.get(i + 1).map_or("", |s| s)
+            )),
+        }
+        std::process::exit(1)
+    }
 
     if has("--list") {
         for g in library::scan_all() {
