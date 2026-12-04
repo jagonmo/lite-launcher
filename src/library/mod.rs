@@ -2,9 +2,15 @@
 //! without opening any launcher, plus the games/apps the user adds.
 
 pub mod custom;
+pub mod ea;
 pub mod epic;
+pub mod gfn;
+pub mod gog;
+pub mod heroic;
 pub mod steam;
+pub mod ubisoft;
 pub mod vdf;
+pub mod xbox;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -62,6 +68,12 @@ pub struct Game {
 pub fn scan_all() -> Vec<Game> {
     let mut all = steam::scan(&crate::platform::steam_roots());
     all.extend(epic::scan());
+    all.extend(xbox::scan());
+    all.extend(gog::scan());
+    all.extend(ea::scan());
+    all.extend(ubisoft::scan());
+    all.extend(gfn::scan());
+    all.extend(heroic::scan());
     all.extend(custom::load(&crate::platform::config_file()));
     let played = crate::state::load_played();
     for g in &mut all {

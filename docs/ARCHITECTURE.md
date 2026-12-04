@@ -132,13 +132,19 @@ pub struct Game {
 }
 ```
 
-`scan_all()` merges Steam + Epic + `games.json`, combines the dates with `state.json` (what
+`scan_all()` merges every source below + `games.json`, combines the dates with `state.json` (what
 LiteLauncher launched) and sorts by name.
 
 | Source | Where it reads | Filters out |
 |--------|----------------|-------------|
 | `steam.rs` | `libraryfolders.vdf` → `steamapps/appmanifest_*.acf` with `vdf.rs`; art in `appcache/librarycache` (flat and per-folder layouts) | `StateFlags` without bit 4, redistributables, Proton, Steam Linux Runtime |
 | `epic.rs` | `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item` (Windows only) | DLC (different `MainGameAppName`), `bIsIncompleteInstall` |
+| `xbox.rs` | `X:\XboxGames\*\Content\MicrosoftGame.config` on every drive, matched to the package in `HKCU\…\AppModel\Repository\Packages` (Windows only) | folders without a registered package |
+| `gog.rs` | `HKLM\SOFTWARE\(WOW6432Node\)GOG.com\Games\<id>` (Windows only) | entries whose `exe` no longer exists |
+| `ea.rs` | `Uninstall` registry entries whose `InstallLocation` has `__Installer\installerdata.xml` (Windows only; the EA app's own list is encrypted) | everything without a `<contentID>` |
+| `ubisoft.rs` | `HKLM\SOFTWARE\(WOW6432Node\)Ubisoft\Launcher\Installs\<id>\InstallDir` (Windows only); the name is the folder name | missing folders |
+| `gfn.rs` | GeForce NOW shortcuts: `*.gfnpc` on the desktops, Start menu `NVIDIA Corporation\Games` (Windows only) | — |
+| `heroic.rs` | Heroic's `legendaryConfig/legendary/installed.json`, `gog_store/installed.json` (+ library cache for titles), `nile_config/nile/installed.json`, native or Flatpak config (Linux only) | DLC |
 | `custom.rs` | `games.json` (`{"games": [...]}` object or a bare list) | entries without `path` |
 
 `launch()` opens the game and, if that worked, records it in `state.json`. On Windows, Steam
@@ -147,8 +153,9 @@ window; everything else goes through `platform::open_uri` or `platform::run_prog
 
 ## Stores (`stores.rs`)
 
-Top bar icons to open or close Steam (Big Picture), Epic Games and the Xbox app (Windows); on
-Linux only Steam. Each `Store` says how to open (`Open::Uri` or `Open::Package` with an AUMID),
+Top bar icons to open or close Steam (Big Picture), Epic Games, the Xbox app, GOG Galaxy, EA app,
+Ubisoft Connect and GeForce NOW (Windows); on Linux only Steam. Each `Store` says how to open
+(`Open::Uri`, `Open::Package` with an AUMID, or `Open::Exe` to run its own program),
 how to close (`Close::Uri("steam://exit")` or `Close::Kill` of its processes) and which
 processes mean it is running. Knowing whether they are running requires listing processes
 (`tasklist` / `/proc`), so it happens on a thread (`App::refresh_stores`) with delayed retries.
