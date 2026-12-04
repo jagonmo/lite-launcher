@@ -15,6 +15,8 @@ Written in Rust with SDL2.
 - **On-screen buttons that match your controller**: Xbox (A/Y), PlayStation (✕/△), Nintendo (B/X),
   other controllers, or keyboard and mouse (Enter/F5, click and wheel). It switches on its own
   when you use another device.
+- **Favorites**: mark games with X → "Add to favorites"; the first is shown large, the next four
+  next to it, and you arrange them in the order you want.
 - **Wallpapers**: four built-in ones (one animated) or your own images, still or animated.
 - Only redraws while something is animating: idle, it uses no CPU.
 - While a game has focus it draws nothing and ignores the controller.
@@ -45,10 +47,23 @@ On Linux it uses the system SDL2 (`libsdl2-2.0-0` on Debian/Ubuntu; SteamOS alre
 | A (✕ on PlayStation, B on Nintendo) | Enter / click | Play · change an option |
 | B (○ on PlayStation, A on Nintendo) | Esc / Backspace | Back |
 | Y (△, X on Nintendo) | F5                    | Rescan              |
-| X (□ on PlayStation, Y on Nintendo) | X key / right click | Close the selected store |
+| X (□ on PlayStation, Y on Nintendo) | X key / right click | Game menu (play, favorite, arrange) · close the selected store |
 | Menu / Start (＋ on Nintendo) | Esc on Home · gear ⚙ | Open or close Settings |
 | —                   | hover                  | Highlights the card or option as if chosen with the arrows; moving away turns it off |
 | —                   | click / tap on the bottom bar | The bottom buttons (Play, Settings…) can be pressed |
+
+## Favorites
+
+Press X on a game (X key or right click with a mouse) to open its menu:
+
+- **Add to favorites / Remove from favorites.**
+- **Arrange favorites** (with 2 or more): move the selected favorite with the arrows, A to keep
+  the new order, B to cancel.
+
+With favorites, the home screen shows the first one large, the next four in a grid next to it,
+the rest in a "More favorites" row, then a "Recent" row and the per-platform rows. Without
+favorites it keeps the default layout ("Continue playing" and two recents). The order is saved
+in `settings.json` as `favorites` (a list of game ids such as `steam:620`).
 
 ## Wallpapers
 
@@ -118,7 +133,8 @@ also edit by hand:
   "show_stores": true,
   "wallpaper": "builtin:aurora.webp",
   "accent_sync": true,
-  "close_steam": true
+  "close_steam": true,
+  "favorites": ["steam:620", "epic:Dove"]
 }
 ```
 
