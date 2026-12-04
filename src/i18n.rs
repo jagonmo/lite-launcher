@@ -7,9 +7,10 @@ pub enum Lang {
 }
 
 pub struct Strings {
-    pub title: &'static str,
-    pub game_one: &'static str,
-    pub game_many: &'static str,
+    pub lang: Lang,
+    pub home: &'static str,
+    pub continue_playing: &'static str,
+    pub featured: &'static str,
     pub empty: &'static str,
     pub play: &'static str,
     pub refresh: &'static str,
@@ -20,10 +21,11 @@ pub struct Strings {
 }
 
 const EN: Strings = Strings {
-    title: "Library",
-    game_one: "game",
-    game_many: "games",
-    empty: "No Steam or Epic games found",
+    lang: Lang::En,
+    home: "Home",
+    continue_playing: "CONTINUE PLAYING",
+    featured: "FEATURED",
+    empty: "No games found. Install some on Steam or Epic, or drag an .exe here.",
     play: "Play",
     refresh: "Refresh",
     launching: "Launching {}…",
@@ -33,10 +35,11 @@ const EN: Strings = Strings {
 };
 
 const ES: Strings = Strings {
-    title: "Biblioteca",
-    game_one: "juego",
-    game_many: "juegos",
-    empty: "No se encontraron juegos de Steam ni Epic",
+    lang: Lang::Es,
+    home: "Inicio",
+    continue_playing: "CONTINUAR JUGANDO",
+    featured: "DESTACADO",
+    empty: "No se encontraron juegos. Instala alguno en Steam o Epic, o arrastra un .exe aquí.",
     play: "Jugar",
     refresh: "Actualizar",
     launching: "Iniciando {}…",
@@ -70,6 +73,42 @@ pub fn fill(template: &str, value: &str) -> String {
     template.replacen("{}", value, 1)
 }
 
+/// "hace 2 h" / "2 h ago" a partir de los segundos transcurridos.
+pub fn ago(lang: Lang, secs: i64) -> String {
+    let m = secs.max(0) / 60;
+    let h = m / 60;
+    let d = h / 24;
+    let pl = |n: i64, one: &str, many: &str| {
+        if n == 1 {
+            one.to_string()
+        } else {
+            many.to_string()
+        }
+    };
+    match lang {
+        Lang::Es => match () {
+            _ if m < 1 => "hace un momento".into(),
+            _ if h < 1 => format!("hace {m} min"),
+            _ if d < 1 => format!("hace {h} h"),
+            _ if d < 2 => "ayer".into(),
+            _ if d < 7 => format!("hace {d} días"),
+            _ if d < 30 => format!("hace {} {}", d / 7, pl(d / 7, "semana", "semanas")),
+            _ if d < 365 => format!("hace {} {}", d / 30, pl(d / 30, "mes", "meses")),
+            _ => "hace más de un año".into(),
+        },
+        Lang::En => match () {
+            _ if m < 1 => "just now".into(),
+            _ if h < 1 => format!("{m} min ago"),
+            _ if d < 1 => format!("{h} h ago"),
+            _ if d < 2 => "yesterday".into(),
+            _ if d < 7 => format!("{d} days ago"),
+            _ if d < 30 => format!("{} {} ago", d / 7, pl(d / 7, "week", "weeks")),
+            _ if d < 365 => format!("{} {} ago", d / 30, pl(d / 30, "month", "months")),
+            _ => "over a year ago".into(),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,5 +122,21 @@ mod tests {
         assert_eq!(from_locale(Some("sv-SE")), Lang::En); // sin traducción -> inglés
         assert_eq!(from_locale(Some("est")), Lang::En); // no confundir con "es"
         assert_eq!(from_locale(None), Lang::En);
+    }
+
+    #[test]
+    fn tiempo_relativo() {
+        let (min, hour, day) = (60, 3600, 86400);
+        assert_eq!(ago(Lang::Es, 30), "hace un momento");
+        assert_eq!(ago(Lang::Es, 5 * min), "hace 5 min");
+        assert_eq!(ago(Lang::Es, 2 * hour), "hace 2 h");
+        assert_eq!(ago(Lang::Es, day + hour), "ayer");
+        assert_eq!(ago(Lang::Es, 3 * day), "hace 3 días");
+        assert_eq!(ago(Lang::Es, 7 * day), "hace 1 semana");
+        assert_eq!(ago(Lang::Es, 40 * day), "hace 1 mes");
+        assert_eq!(ago(Lang::Es, 90 * day), "hace 3 meses");
+        assert_eq!(ago(Lang::En, 2 * hour), "2 h ago");
+        assert_eq!(ago(Lang::En, 15 * day), "2 weeks ago");
+        assert_eq!(ago(Lang::En, 400 * day), "over a year ago");
     }
 }

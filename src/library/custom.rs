@@ -10,7 +10,7 @@
 //! `name` es opcional (se usa el nombre del archivo), igual que `args`, `workdir` y
 //! `platform` (por defecto "PC"). Si `path` contiene `://` se trata como URI.
 
-use super::{Game, Launch};
+use super::{Art, Game, Launch};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -69,10 +69,26 @@ fn entry_to_game(e: &Value) -> Option<Game> {
             workdir,
         }
     };
+    // Arte opcional: "cover", "hero", "logo" (rutas a imágenes JPG/PNG).
+    let img = |k: &str| {
+        e.get(k)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+    };
+    let art = Art {
+        cover: img("cover"),
+        hero: img("hero"),
+        logo: img("logo"),
+    };
+    let id = format!("pc:{launch}");
     Some(Game {
+        id,
         name,
         platform,
         launch,
+        art,
+        last_played: 0,
     })
 }
 
