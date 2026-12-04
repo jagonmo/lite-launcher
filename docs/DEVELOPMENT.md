@@ -94,6 +94,7 @@ cargo run --release -- --demo --screenshot boot.bmp --at 1.2
 | `--store-running N` | Shows store N as running |
 | `--hover x:y` | Simulates the mouse pointer at that position |
 | `--menu` | Opens the game menu of the focused card |
+| `--browse [folder]` | The add-a-game file browser, at the starting places or inside a folder |
 | `--arrange [--moves RRD]` | Arrange-favorites mode, optionally moving the focused favorite (L/R/U/D) |
 | `--net ethernet\|wifi:N\|wifi-none\|wifi-off\|airplane` | Fixed network icon (with `--bt on\|off`) |
 | `--size WxH` | Window size (also implies windowed mode) |

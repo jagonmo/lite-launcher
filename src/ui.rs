@@ -29,6 +29,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod file_browser;
 mod game_menu;
 mod settings_view;
 
@@ -292,6 +293,8 @@ pub enum MenuItem {
     Play,
     Favorite,
     Arrange,
+    /// Remove a game or app added by hand (games.json).
+    Remove,
 }
 
 pub struct GameMenu {
@@ -317,6 +320,8 @@ pub enum Btn {
 pub enum Screen {
     Home,
     Settings,
+    /// Picking a game or app to add (opened from Settings → Library).
+    Browser,
 }
 
 /// Area that can be pointed at or clicked with the mouse.
@@ -330,6 +335,8 @@ pub enum Hit {
     Hue,
     /// Option in the per-game menu.
     MenuItem(usize),
+    /// Row of the file browser.
+    BrowserRow(usize),
     /// Bottom bar button (can be pressed with the mouse or touch screen).
     Foot(Btn),
 }
@@ -379,6 +386,7 @@ pub struct App {
     /// Indices of the favorite games present in the library, in the user's order.
     favs: Vec<usize>,
     menu: Option<GameMenu>,
+    browser: Option<file_browser::Browser>,
     /// Arrange mode: the favorites order before it started (to cancel).
     arranging: Option<Vec<String>>,
     rows: Vec<(String, Vec<usize>)>,
@@ -495,6 +503,7 @@ impl App {
             side_cols: 1,
             favs: Vec::new(),
             menu: None,
+            browser: None,
             arranging: None,
             rows: Vec::new(),
             focus: None,
@@ -1110,6 +1119,7 @@ impl App {
                 self.dirty = true;
             }
             Some(h) if self.screen == Screen::Settings => self.settings_hover(h),
+            Some(Hit::BrowserRow(i)) if self.screen == Screen::Browser => self.browser_hover(i),
             _ => {}
         }
     }
@@ -1154,6 +1164,10 @@ impl App {
                 let (x, _) = self.to_px(wx, wy);
                 self.settings_click(h, (x - r.0) / r.2.max(1.0));
             }
+            (Screen::Browser, Hit::BrowserRow(i)) => {
+                self.browser_hover(i);
+                self.browser_confirm();
+            }
             _ => {}
         }
     }
@@ -1169,6 +1183,10 @@ impl App {
                 Screen::Settings
             }
             Screen::Settings => Screen::Home,
+            Screen::Browser => {
+                self.browser = None;
+                Screen::Home
+            }
         };
         if self.screen == Screen::Settings {
             self.walls = wallpaper::list();
@@ -1225,6 +1243,7 @@ impl App {
         match self.screen {
             Screen::Home => self.launch_focused(),
             Screen::Settings => self.settings_confirm(),
+            Screen::Browser => self.browser_confirm(),
         }
     }
 
@@ -1238,6 +1257,7 @@ impl App {
         }
         match self.screen {
             Screen::Settings => self.settings_back(),
+            Screen::Browser => self.browser_back(),
             Screen::Home if from_keyboard => self.toggle_settings(),
             Screen::Home => {}
         }
@@ -1253,6 +1273,7 @@ impl App {
         match self.screen {
             Screen::Home => self.home_step(d),
             Screen::Settings => self.settings_step(d),
+            Screen::Browser => self.browser_step(d),
         }
     }
 
@@ -1829,6 +1850,8 @@ impl App {
         // 4) Top bar, buttons and notice (or the Settings screen on top).
         if self.screen == Screen::Settings {
             self.draw_settings(&l);
+        } else if self.screen == Screen::Browser {
+            self.draw_browser(&l);
         } else if self.arranging.is_some() {
             self.draw_arrange_banner(&l);
         } else {
@@ -2288,6 +2311,10 @@ impl App {
                 ],
             },
             Screen::Settings => vec![(Btn::Confirm, s.change), (Btn::Back, s.back)],
+            Screen::Browser => vec![
+                (Btn::Confirm, self.browser_confirm_label()),
+                (Btn::Back, s.back),
+            ],
         };
         // With keyboard/mouse or touch screen, each action is a button that can be pressed.
         let pressable = self.input == InputKind::Keyboard;

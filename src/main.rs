@@ -603,6 +603,11 @@ fn main() {
                 }
             }
         }
+        // --browse [folder]: the add-a-game browser, at the starting places or inside a folder.
+        if has("--browse") {
+            let dir = arg_after(&args, "--browse").filter(|v| !v.starts_with("--"));
+            app.test_browse(dir.map(String::as_str));
+        }
         // --menu: game menu of the focused card; --arrange: arrange-favorites mode.
         if has("--menu") {
             app.test_open_menu();

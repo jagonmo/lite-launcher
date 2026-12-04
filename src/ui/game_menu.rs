@@ -145,8 +145,18 @@ impl App {
         self.dirty = true;
     }
 
-    fn menu_items(&self) -> [MenuItem; 3] {
-        [MenuItem::Play, MenuItem::Favorite, MenuItem::Arrange]
+    fn menu_items(&self) -> Vec<MenuItem> {
+        let mut v = vec![MenuItem::Play, MenuItem::Favorite, MenuItem::Arrange];
+        // Games and apps added by hand can be removed from games.json here.
+        let manual = self
+            .menu
+            .as_ref()
+            .and_then(|m| self.games.get(m.game))
+            .is_some_and(|g| library::custom::entry_path(g).is_some());
+        if manual {
+            v.push(MenuItem::Remove);
+        }
+        v
     }
 
     fn menu_enabled(&self, it: MenuItem) -> bool {
@@ -178,7 +188,8 @@ impl App {
 
     pub(super) fn menu_confirm(&mut self) {
         let Some(m) = self.menu.take() else { return };
-        let it = self.menu_items()[m.sel.min(2)];
+        let items = self.menu_items_for(m.game);
+        let it = items[m.sel.min(items.len() - 1)];
         if !self.menu_enabled(it) {
             self.menu = Some(m);
             return;
@@ -188,6 +199,38 @@ impl App {
             MenuItem::Play => self.launch_focused(),
             MenuItem::Favorite => self.toggle_favorite(m.game),
             MenuItem::Arrange => self.start_arrange(),
+            MenuItem::Remove => self.remove_manual(m.game),
+        }
+    }
+
+    /// Items for a game's menu (`menu_items` reads the open menu; this one doesn't need it open).
+    fn menu_items_for(&mut self, gi: usize) -> Vec<MenuItem> {
+        let open = self.menu.take();
+        self.menu = Some(GameMenu {
+            game: gi,
+            sel: 0,
+            opened: Instant::now(),
+        });
+        let v = self.menu_items();
+        self.menu = open;
+        v
+    }
+
+    /// Removes a game or app that was added by hand from games.json.
+    fn remove_manual(&mut self, gi: usize) {
+        let Some(g) = self.games.get(gi).cloned() else {
+            return;
+        };
+        let Some(path) = library::custom::entry_path(&g) else {
+            return;
+        };
+        match library::custom::remove(&crate::platform::config_file(), path) {
+            Ok(true) => {
+                self.rescan();
+                self.set_status(i18n::fill(self.s.removed, &g.name));
+            }
+            Ok(false) => {}
+            Err(e) => self.set_status(e),
         }
     }
 
@@ -320,6 +363,7 @@ impl App {
                 MenuItem::Favorite if fav => s.remove_fav,
                 MenuItem::Favorite => s.add_fav,
                 MenuItem::Arrange => s.arrange,
+                MenuItem::Remove => s.remove_lib,
             };
             let rh = if it == MenuItem::Arrange && !enabled {
                 86.0

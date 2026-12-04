@@ -17,8 +17,8 @@ pub(super) const PRESETS: [Rgb; 8] = [
     (165, 110, 255), // purple
 ];
 
-const SECTIONS: usize = 4;
-const SEC_ABOUT: usize = 3;
+const SECTIONS: usize = 5;
+const SEC_ABOUT: usize = 4;
 const PANEL_BG: Rgb = (18, 20, 28);
 const ROW_BG: Rgb = (30, 36, 52);
 const OFF: Rgb = (60, 64, 78);
@@ -35,6 +35,7 @@ pub(super) enum Item {
     WallPick,
     WallSync,
     WallFolder,
+    AddGame,
     Lang(LangPref),
 }
 
@@ -56,7 +57,8 @@ pub(super) fn items(sec: usize) -> Vec<Item> {
             v
         }
         1 => vec![Item::WallPick, Item::WallSync, Item::WallFolder],
-        2 => vec![
+        2 => vec![Item::AddGame],
+        3 => vec![
             Item::Lang(LangPref::Auto),
             Item::Lang(LangPref::Es),
             Item::Lang(LangPref::En),
@@ -70,7 +72,7 @@ fn item_h(it: Item) -> f32 {
         Item::Accent => 156.0,
         Item::Hue => 126.0,
         Item::Lang(_) => 86.0,
-        Item::WallFolder => 140.0,
+        Item::WallFolder | Item::AddGame => 140.0,
         _ => 98.0,
     }
 }
@@ -99,7 +101,8 @@ impl App {
         match k {
             0 => self.s.appearance,
             1 => self.s.wallpaper,
-            2 => self.s.language,
+            2 => self.s.library,
+            3 => self.s.language,
             _ => self.s.about,
         }
     }
@@ -147,7 +150,7 @@ impl App {
                 return true;
             }
             Item::WallSync => return self.set_sync(dir > 0),
-            Item::WallFolder | Item::Lang(_) => return false,
+            Item::WallFolder | Item::AddGame | Item::Lang(_) => return false,
         }
         self.apply_settings();
         true
@@ -204,6 +207,10 @@ impl App {
             Item::WallFolder => {
                 open_folder(&wallpaper::dir());
                 self.walls = wallpaper::list();
+                return;
+            }
+            Item::AddGame => {
+                self.open_browser();
                 return;
             }
             Item::Lang(p) => self.settings.language = p,
@@ -497,6 +504,38 @@ impl App {
                         p,
                     );
                 }
+                Item::AddGame => {
+                    self.draw_text(
+                        s.add_game,
+                        28.0 * sc,
+                        false,
+                        None,
+                        lx,
+                        y + 22.0 * sc,
+                        WHITE,
+                        p,
+                    );
+                    self.draw_text(
+                        s.add_hint,
+                        22.0 * sc,
+                        false,
+                        None,
+                        lx,
+                        y + 64.0 * sc,
+                        DIM,
+                        p,
+                    );
+                    self.draw_text(
+                        s.drop_hint,
+                        22.0 * sc,
+                        false,
+                        None,
+                        lx,
+                        y + 94.0 * sc,
+                        DIM,
+                        p,
+                    );
+                }
                 Item::WallFolder => {
                     self.draw_text(
                         s.wall_folder,
@@ -753,7 +792,8 @@ mod tests {
     fn sections() {
         assert_eq!(items(0).len(), if cfg!(windows) { 7 } else { 6 });
         assert_eq!(items(1).len(), 3);
-        assert_eq!(items(2).len(), 3);
+        assert_eq!(items(2).len(), 1);
+        assert_eq!(items(3).len(), 3);
         assert!(items(SEC_ABOUT).is_empty());
     }
 }
