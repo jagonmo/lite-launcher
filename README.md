@@ -199,10 +199,17 @@ usa otro `games.json`.
 
 ## Estructura
 
+Más detalle en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) (cómo funciona) y
+[docs/DESARROLLO.md](docs/DESARROLLO.md) (pruebas, capturas, CI y versiones).
+
 ```
 src/
   main.rs          ventana, eventos, control/teclado/ratón y opciones de línea de comandos
   ui.rs            inicio estilo C, barra de estado, navegación y animación de arranque
+  ui/
+    settings_view.rs  pantalla de Ajustes
+  stores.rs        accesos a tiendas (abrir, cerrar, saber si están abiertas, íconos)
+  wallpaper.rs     fondos de pantalla fijos y animados, acento según el fondo
   art.rs           carga de portadas/arte en hilos aparte
   gfx.rs           esquinas redondeadas, sombras, recortes (en CPU, una vez)
   input.rs         detectar Xbox / PlayStation / Nintendo / teclado
@@ -223,5 +230,5 @@ src/
 
 ## Próximos pasos
 
-Favoritos organizables (menú X y modo organizar), fondos de pantalla propios (estáticos y
-animados) con acento sincronizado, pantallas de Ajustes e idiomas en archivos `lang/*.json`.
+Favoritos organizables (menú X y modo organizar), Epic en Linux vía Heroic e idiomas en
+archivos `lang/*.json`.
