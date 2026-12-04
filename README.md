@@ -7,7 +7,13 @@ funciona en Linux de escritorio.
 Escrito en Rust con SDL2.
 
 - Lee las bibliotecas directo de disco y registro, sin abrir ningún launcher.
-- Solo redibuja cuando algo cambia: en reposo no consume CPU.
+- Inicio con **tarjeta destacada** ("Continuar jugando"), **recientes** y **filas por plataforma**,
+  con las portadas, el arte de fondo y los logos que Steam ya tiene en tu disco.
+- **Barra superior** con hora, Bluetooth, Wi-Fi y batería.
+- **Animación de inicio** con la pluma y su sonido (se pueden desactivar).
+- **Botones en pantalla según tu control**: Xbox (A/Y), PlayStation (✕/△), Nintendo (B/X),
+  otro control, o teclado y ratón (Enter/F5, clic y rueda). Cambia solo al usar otro dispositivo.
+- Solo redibuja mientras hay algo animándose: en reposo no consume CPU.
 - Mientras un juego tiene el foco no dibuja nada e ignora el control.
 - Al volver de un juego vuelve a escanear la biblioteca.
 - Idioma: el del sistema si hay traducción (por ahora español); si no, inglés.
@@ -29,12 +35,30 @@ En Linux usa el SDL2 del sistema (`libsdl2-2.0-0` en Debian/Ubuntu; SteamOS ya l
 
 ## Controles
 
-| Control             | Teclado | Acción              |
-|---------------------|---------|---------------------|
-| D-pad / stick izq.  | Flechas | Moverse             |
-| A                   | Enter   | Jugar               |
-| Y                   | F5      | Volver a escanear   |
-| —                   | Esc     | Salir (desarrollo)  |
+| Control             | Teclado / ratón        | Acción              |
+|---------------------|------------------------|---------------------|
+| D-pad / stick izq.  | Flechas / rueda        | Moverse             |
+| A (✕ en PlayStation, B en Nintendo) | Enter / clic en la tarjeta enfocada | Jugar |
+| Y (△, X en Nintendo) | F5                    | Volver a escanear   |
+| —                   | clic                   | Enfocar una tarjeta |
+| —                   | Esc                    | Salir (desarrollo)  |
+
+## Ajustes (`settings.json`)
+
+Se crea solo junto a `games.json` la primera vez. Por ahora se edita a mano (las pantallas de
+Ajustes llegan en la siguiente versión):
+
+```json
+{
+  "accent": "#5AAAFF",
+  "boot_animation": true,
+  "boot_sound": true,
+  "clock_24h": true
+}
+```
+
+`state.json` (en la misma carpeta) guarda cuándo lanzaste cada juego desde LiteLauncher, para
+"Continuar jugando" también con Epic y juegos agregados a mano.
 
 ## Plataformas
 
@@ -84,6 +108,7 @@ Formato (ver también `games.example.json`):
 | `args` | no | Lista de argumentos (`["-a", "con espacios"]`) |
 | `workdir` | no | Carpeta de trabajo (por defecto, la del ejecutable) |
 | `platform` | no | Etiqueta en la tarjeta (por defecto `PC`) |
+| `cover` / `hero` / `logo` | no | Imágenes propias (JPG/PNG): portada vertical, arte ancho y logo |
 
 En Windows, los accesos directos (`.lnk`, `.url`), los `.bat` y los programas que piden
 administrador se abren a través del shell, así que aparece el aviso normal de UAC.
@@ -110,9 +135,11 @@ Opciones útiles al desarrollar:
 | `--launch "<nombre>"` | Abre un juego por nombre y sale (útil para accesos directos) |
 | `--config` | Muestra dónde está `games.json` |
 | `--demo` | Usa una biblioteca de ejemplo |
-| `--screenshot archivo.bmp` | Dibuja un cuadro, lo guarda y sale (con `--select N`, `--status`) |
+| `--size 1920x1080` | Ventana de ese tamaño |
+| `--screenshot archivo.bmp` | Dibuja un cuadro, lo guarda y sale (`--at <seg>`, `--focus row:0:3`, `--input ps`, `--status`) |
 
-Variables de entorno: `LITELAUNCHER_LANG` (p. ej. `en-US`, `es-MX`) fuerza el idioma;
+Variables de entorno: `LITELAUNCHER_TRACE=1` imprime por qué se redibuja cada cuadro;
+`LITELAUNCHER_LANG` (p. ej. `en-US`, `es-MX`) fuerza el idioma;
 `LITELAUNCHER_FONT` / `LITELAUNCHER_FONT_BOLD` eligen la fuente; `LITELAUNCHER_CONFIG`
 usa otro `games.json`.
 
@@ -126,7 +153,15 @@ usa otro `games.json`.
 
 ```
 src/
-  main.rs          ventana, dibujo, control y bucle de eventos
+  main.rs          ventana, eventos, control/teclado/ratón y opciones de línea de comandos
+  ui.rs            inicio estilo C, barra de estado, navegación y animación de arranque
+  art.rs           carga de portadas/arte en hilos aparte
+  gfx.rs           esquinas redondeadas, sombras, recortes (en CPU, una vez)
+  input.rs         detectar Xbox / PlayStation / Nintendo / teclado
+  status.rs        hora, batería, Wi-Fi, Bluetooth
+  settings.rs      settings.json
+  state.rs         state.json (última vez jugado)
+  sound.rs         sonido del latido
   text.rs          texto con fontdue (Rust puro)
   i18n.rs          textos e idioma del sistema
   platform.rs      lo que depende del SO (rutas de Steam, abrir URIs, fuentes)
@@ -140,7 +175,5 @@ src/
 
 ## Próximos pasos
 
-Diseño ya definido (maquetas): estilo de inicio con tarjeta destacada y filas, portadas reales
-de Steam, favoritos organizables, barra con Wi-Fi/Bluetooth/batería, color de acento
-(fijo o sincronizado con el fondo), fondos estáticos/animados, animación de inicio con la
-pluma y su sonido, e idiomas en archivos `lang/*.json`.
+Favoritos organizables (menú X y modo organizar), fondos de pantalla propios (estáticos y
+animados) con acento sincronizado, pantallas de Ajustes e idiomas en archivos `lang/*.json`.

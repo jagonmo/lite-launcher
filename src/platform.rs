@@ -168,6 +168,14 @@ pub fn config_file() -> PathBuf {
     config_dir().join("games.json")
 }
 
+/// Carpeta donde viven games.json, settings.json y state.json.
+pub fn config_dir_in_use() -> PathBuf {
+    config_file()
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(config_dir)
+}
+
 #[cfg(windows)]
 fn config_dir() -> PathBuf {
     // %APPDATA%\LiteLauncher

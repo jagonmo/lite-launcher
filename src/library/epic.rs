@@ -1,7 +1,7 @@
 //! Epic Games: manifests JSON en `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`.
 //! (En Linux, Epic se integrará más adelante vía Heroic.)
 
-use super::{Game, Launch};
+use super::{Art, Game, Launch};
 use serde_json::Value;
 
 /// Convierte un manifest `.item` en un juego, descartando DLC e instalaciones incompletas.
@@ -22,7 +22,10 @@ pub fn parse_manifest(json: &str) -> Option<Game> {
         }
     }
     Some(Game {
+        id: format!("epic:{app}"),
         name: name.to_string(),
+        art: Art::default(),
+        last_played: 0,
         platform: "Epic".into(),
         launch: Launch::Uri(format!(
             "com.epicgames.launcher://apps/{ns}%3A{item}%3A{app}?action=launch&silent=true"

@@ -1,6 +1,6 @@
 //! Steam: `libraryfolders.vdf` -> `steamapps/appmanifest_*.acf`.
 
-use super::{vdf, Game, Launch};
+use super::{vdf, Art, Game, Launch};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,52 @@ fn library_dirs(root: &Path) -> Vec<PathBuf> {
         libs.extend(vdf::values(&text, "path").into_iter().map(PathBuf::from));
     }
     libs
+}
+
+/// Busca un archivo de arte en la caché de Steam. Hay dos esquemas según la versión del
+/// cliente: plano (`librarycache/620_library_600x900.jpg`) y por carpeta
+/// (`librarycache/620/library_600x900.jpg`, a veces dentro de una subcarpeta con hash).
+fn find_in_cache(cache: &Path, appid: &str, names: &[&str]) -> Option<PathBuf> {
+    for n in names {
+        let flat = cache.join(format!("{appid}_{n}"));
+        if flat.is_file() {
+            return Some(flat);
+        }
+    }
+    let dir = cache.join(appid);
+    for n in names {
+        let p = dir.join(n);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let subdirs = fs::read_dir(&dir).ok()?;
+    for sub in subdirs.flatten().filter(|e| e.path().is_dir()) {
+        for n in names {
+            let p = sub.path().join(n);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+pub fn find_art(root: &Path, appid: &str) -> Art {
+    let cache = root.join("appcache").join("librarycache");
+    Art {
+        cover: find_in_cache(
+            &cache,
+            appid,
+            &["library_600x900_2x.jpg", "library_600x900.jpg"],
+        ),
+        hero: find_in_cache(
+            &cache,
+            appid,
+            &["library_hero.jpg", "library_hero_2x.jpg", "header.jpg"],
+        ),
+        logo: find_in_cache(&cache, appid, &["logo.png", "logo_2x.png"]),
+    }
 }
 
 pub fn scan(roots: &[PathBuf]) -> Vec<Game> {
@@ -59,10 +105,16 @@ pub fn scan(roots: &[PathBuf]) -> Vec<Game> {
                 if flags & 4 == 0 || is_tool(&appid, &name) || !seen.insert(appid.clone()) {
                     continue; // 4 = totalmente instalado
                 }
+                let last_played = vdf::first(&text, "LastPlayed")
+                    .and_then(|t| t.parse().ok())
+                    .unwrap_or(0);
                 out.push(Game {
+                    id: format!("steam:{appid}"),
                     name,
                     platform: "Steam".into(),
                     launch: Launch::Uri(format!("steam://rungameid/{appid}")),
+                    art: find_art(root, &appid),
+                    last_played,
                 });
             }
         }
@@ -126,6 +178,23 @@ mod tests {
                 ("Portal 2".to_string(), "steam://rungameid/620".to_string()),
             ]
         );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn arte_en_ambos_esquemas() {
+        let base = std::env::temp_dir().join(format!("ll_art_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let cache = base.join("appcache/librarycache");
+        write(&cache.join("620_library_600x900.jpg"), "x");
+        write(&cache.join("620/logo.png"), "x");
+        write(&cache.join("1145360/abcdef0123/library_hero.jpg"), "x");
+        let a = find_art(&base, "620");
+        assert!(a.cover.unwrap().ends_with("620_library_600x900.jpg"));
+        assert!(a.logo.unwrap().ends_with("620/logo.png"));
+        assert!(a.hero.is_none());
+        let b = find_art(&base, "1145360");
+        assert!(b.hero.unwrap().ends_with("abcdef0123/library_hero.jpg"));
         let _ = fs::remove_dir_all(&base);
     }
 }
