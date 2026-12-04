@@ -1,14 +1,14 @@
-//! Estado del sistema para la barra superior: hora, batería, Wi-Fi y Bluetooth.
-//! Wi-Fi y Bluetooth se consultan en un hilo aparte cada pocos segundos.
+//! System status for the top bar: time, battery, Wi-Fi and Bluetooth.
+//! Wi-Fi and Bluetooth are queried on a separate thread every few seconds.
 
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Net {
-    /// Barras de Wi-Fi 0..=3 (`None` = no hay adaptador o no se pudo saber).
+    /// Wi-Fi bars 0..=3 (`None` = no adapter or it could not be determined).
     pub wifi: Option<u8>,
-    /// Bluetooth encendido (`None` = no se pudo saber).
+    /// Bluetooth on (`None` = could not be determined).
     pub bt: Option<bool>,
 }
 
@@ -27,12 +27,12 @@ pub fn clock(h24: bool) -> String {
     }
 }
 
-/// Batería vía SDL (funciona igual en Windows y Linux). `None` en equipos sin batería.
+/// Battery via SDL (works the same on Windows and Linux). `None` on devices without a battery.
 pub fn battery() -> Option<Battery> {
     use sdl2::sys::{SDL_GetPowerInfo, SDL_PowerState};
     let mut secs = 0;
     let mut pct = -1;
-    // SAFETY: SDL_GetPowerInfo solo escribe en los dos enteros que le pasamos.
+    // SAFETY: SDL_GetPowerInfo only writes to the two integers we pass in.
     let state = unsafe { SDL_GetPowerInfo(&mut secs, &mut pct) };
     let charging = match state {
         SDL_PowerState::SDL_POWERSTATE_ON_BATTERY => false,
@@ -54,12 +54,12 @@ fn bars_from_percent(p: u32) -> u8 {
     }
 }
 
-/// Salida de `netsh wlan show interfaces`. Las etiquetas cambian con el idioma de Windows,
-/// pero la intensidad es la única línea que termina en `%`, y `GUID` no se traduce.
-#[cfg_attr(not(windows), allow(dead_code))] // en Linux solo lo usan las pruebas
+/// Output of `netsh wlan show interfaces`. The labels change with the Windows language,
+/// but signal strength is the only line ending in `%`, and `GUID` is not translated.
+#[cfg_attr(not(windows), allow(dead_code))] // on Linux only the tests use it
 pub fn parse_netsh(text: &str) -> Option<u8> {
     if !text.lines().any(|l| l.trim_start().starts_with("GUID")) {
-        return None; // sin adaptador inalámbrico
+        return None; // no wireless adapter
     }
     let pct = text.lines().find_map(|l| {
         let (_, v) = l.split_once(':')?;
@@ -68,7 +68,7 @@ pub fn parse_netsh(text: &str) -> Option<u8> {
     Some(pct.map_or(0, bars_from_percent))
 }
 
-/// `/proc/net/wireless`: calidad del enlace sobre 70.
+/// `/proc/net/wireless`: link quality out of 70.
 pub fn parse_proc_wireless(text: &str) -> Option<u8> {
     text.lines().skip(2).find_map(|l| {
         let mut it = l.split_whitespace();
@@ -96,8 +96,8 @@ fn wifi() -> Option<u8> {
     parse_proc_wireless(&std::fs::read_to_string("/proc/net/wireless").ok()?)
 }
 
-/// Windows: si hay una radio Bluetooth disponible. Al apagar el Bluetooth desde Ajustes,
-/// la radio deja de aparecer, así que equivale a "encendido".
+/// Windows: whether a Bluetooth radio is available. When Bluetooth is turned off in Settings
+/// the radio disappears, so this is equivalent to "on".
 #[cfg(windows)]
 fn bluetooth() -> Option<bool> {
     use windows_sys::Win32::Devices::Bluetooth::{
@@ -108,7 +108,7 @@ fn bluetooth() -> Option<bool> {
         dwSize: std::mem::size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32,
     };
     let mut radio = std::ptr::null_mut();
-    // SAFETY: parámetros válidos; cerramos el handle y la búsqueda si se abrieron.
+    // SAFETY: valid parameters; we close the handle and the search if they were opened.
     unsafe {
         let find = BluetoothFindFirstRadio(&params, &mut radio);
         if find.is_null() {
@@ -120,7 +120,7 @@ fn bluetooth() -> Option<bool> {
     Some(true)
 }
 
-/// Linux: rfkill (bloqueo por software o hardware = apagado).
+/// Linux: rfkill (software or hardware block = off).
 #[cfg(not(windows))]
 fn bluetooth() -> Option<bool> {
     let dir = std::fs::read_dir("/sys/class/rfkill").ok()?;
@@ -141,7 +141,7 @@ fn bluetooth() -> Option<bool> {
     found
 }
 
-/// Hilo que vigila Wi-Fi y Bluetooth y avisa solo cuando algo cambia.
+/// Thread that watches Wi-Fi and Bluetooth and notifies only when something changes.
 pub fn spawn_monitor(tx: Sender<Net>, wake: impl Fn() + Send + 'static) {
     std::thread::spawn(move || {
         let mut last: Option<Net> = None;
@@ -152,7 +152,7 @@ pub fn spawn_monitor(tx: Sender<Net>, wake: impl Fn() + Send + 'static) {
             };
             if last != Some(now) {
                 if tx.send(now).is_err() {
-                    return; // la app terminó
+                    return; // the app has exited
                 }
                 wake();
                 last = Some(now);
@@ -167,7 +167,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn netsh_en_cualquier_idioma() {
+    fn netsh_in_any_language() {
+        // Real output from a Spanish-language Windows: parsing must not depend on the labels.
         let es = "Hay 1 interfaz en el sistema:\n\n    Nombre                 : Wi-Fi\n    GUID                   : 1234-abcd\n    Estado                 : conectado\n    SSID                   : Casa\n    Señal                  : 82%\n";
         let en = "    Name                   : Wi-Fi\n    GUID                   : 1234\n    State                  : connected\n    Signal                 : 51% \n";
         let off = "    Nombre                 : Wi-Fi\n    GUID                   : 1234\n    Estado                 : desconectado\n";

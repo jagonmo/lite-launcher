@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Cosas que Steam instala pero no son juegos.
+/// Things Steam installs that are not games.
 fn is_tool(appid: &str, name: &str) -> bool {
     const IDS: &[&str] = &[
         "228980",  // Steamworks Common Redistributables
@@ -30,9 +30,9 @@ fn library_dirs(root: &Path) -> Vec<PathBuf> {
     libs
 }
 
-/// Busca un archivo de arte en la caché de Steam. Hay dos esquemas según la versión del
-/// cliente: plano (`librarycache/620_library_600x900.jpg`) y por carpeta
-/// (`librarycache/620/library_600x900.jpg`, a veces dentro de una subcarpeta con hash).
+/// Finds an art file in Steam's cache. There are two layouts depending on the client
+/// version: flat (`librarycache/620_library_600x900.jpg`) and per folder
+/// (`librarycache/620/library_600x900.jpg`, sometimes inside a hashed subfolder).
 fn find_in_cache(cache: &Path, appid: &str, names: &[&str]) -> Option<PathBuf> {
     for n in names {
         let flat = cache.join(format!("{appid}_{n}"));
@@ -103,7 +103,7 @@ pub fn scan(roots: &[PathBuf]) -> Vec<Game> {
                     .and_then(|f| f.parse().ok())
                     .unwrap_or(0);
                 if flags & 4 == 0 || is_tool(&appid, &name) || !seen.insert(appid.clone()) {
-                    continue; // 4 = totalmente instalado
+                    continue; // 4 = fully installed
                 }
                 let last_played = vdf::first(&text, "LastPlayed")
                     .and_then(|t| t.parse().ok())
@@ -132,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn escanea_varias_bibliotecas_y_filtra() {
+    fn scans_several_libraries_and_filters() {
         let base = std::env::temp_dir().join(format!("ll_steam_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let root = base.join("steam");
@@ -182,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn arte_en_ambos_esquemas() {
+    fn art_in_both_layouts() {
         let base = std::env::temp_dir().join(format!("ll_art_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let cache = base.join("appcache/librarycache");

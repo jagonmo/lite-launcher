@@ -1,9 +1,9 @@
-//! Fondos de pantalla: cuatro incluidos en el programa y los que copies a la carpeta
-//! `wallpapers` junto a la configuración (PNG, JPG, BMP, WebP; animados en GIF y WebP).
+//! Wallpapers: four built into the program plus any you copy to the `wallpapers` folder
+//! next to the config (PNG, JPG, BMP, WebP; animated as GIF and WebP).
 //!
-//! Las animaciones se decodifican cuadro a cuadro en un hilo con un canal de capacidad 1: si la
-//! interfaz deja de pedir cuadros (por ejemplo, mientras juegas) el hilo se queda esperando y no
-//! gasta CPU ni memoria extra.
+//! Animations are decoded frame by frame on a thread with a capacity-1 channel: if the
+//! UI stops asking for frames (for example, while you play) the thread just waits and uses
+//! no extra CPU or memory.
 
 use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
@@ -15,15 +15,15 @@ use std::sync::mpsc::{sync_channel, Receiver};
 use std::time::Duration;
 
 const EXTS: [&str; 6] = ["png", "jpg", "jpeg", "bmp", "gif", "webp"];
-/// Duración mínima de un cuadro (algunos GIF declaran 0 ms).
+/// Minimum frame duration (some GIFs declare 0 ms).
 const MIN_DELAY: Duration = Duration::from_millis(20);
 
 pub type Rgb = (u8, u8, u8);
 
-/// Prefijo en `settings.json` de los fondos incluidos.
+/// Prefix in `settings.json` for the built-in wallpapers.
 const BUILTIN: &str = "builtin:";
 
-/// Fondos incluidos: id, archivo y nombre (español, inglés).
+/// Built-in wallpapers: id, file and name (Spanish, English).
 const BUILTINS: [(&str, &[u8], &str, &str); 4] = [
     (
         "aurora.webp",
@@ -56,7 +56,7 @@ fn builtin(name: &str) -> Option<&'static [u8]> {
     BUILTINS.iter().find(|b| b.0 == id).map(|b| b.1)
 }
 
-/// Nombre a mostrar: los incluidos por su nombre, los propios por su archivo.
+/// Display name: built-in ones by their name, your own by their file name.
 pub fn display_name(name: &str, es: bool) -> String {
     let id = name.strip_prefix(BUILTIN).unwrap_or("");
     match BUILTINS.iter().find(|b| b.0 == id) {
@@ -65,12 +65,12 @@ pub fn display_name(name: &str, es: bool) -> String {
     }
 }
 
-/// Cantidad de fondos propios en la carpeta (sin contar los incluidos).
+/// Number of your own wallpapers in the folder (not counting the built-in ones).
 pub fn own_count(list: &[String]) -> usize {
     list.iter().filter(|n| !n.starts_with(BUILTIN)).count()
 }
 
-/// De dónde se lee un fondo.
+/// Where a wallpaper is read from.
 #[derive(Clone)]
 enum Src {
     File(PathBuf),
@@ -98,14 +98,14 @@ impl Src {
     }
 }
 
-/// Carpeta de fondos (se crea si no existe).
+/// Wallpapers folder (created if missing).
 pub fn dir() -> PathBuf {
     let d = crate::platform::config_dir_in_use().join("wallpapers");
     let _ = std::fs::create_dir_all(&d);
     d
 }
 
-/// Fondos disponibles: los incluidos y luego los de la carpeta, en orden alfabético.
+/// Available wallpapers: the built-in ones, then the folder's, in alphabetical order.
 pub fn list() -> Vec<String> {
     let mut all: Vec<String> = BUILTINS
         .iter()
@@ -141,7 +141,7 @@ fn ext(p: &Path) -> String {
 
 pub enum Wall {
     Static(RgbaImage),
-    /// Primer cuadro y el canal por el que llegan los siguientes, con su duración.
+    /// First frame and the channel the next ones arrive on, with their duration.
     Anim {
         first: RgbaImage,
         first_delay: Duration,
@@ -158,8 +158,8 @@ impl Wall {
     }
 }
 
-/// Carga un fondo por su nombre (incluido o de la carpeta). Las imágenes más grandes que
-/// `max` se reducen para no ocupar memoria de más.
+/// Loads a wallpaper by name (built-in or from the folder). Images larger than
+/// `max` are scaled down to avoid using extra memory.
 pub fn load(name: &str, max: (u32, u32)) -> Option<Wall> {
     let src = Src::of(name);
     match src.ext(name).as_str() {
@@ -193,7 +193,7 @@ fn delay(f: &Frame) -> Duration {
 
 fn load_anim(src: Src, name: &str, max: (u32, u32)) -> Option<Wall> {
     let ext = src.ext(name);
-    // Un WebP fijo también pasa por aquí: si tiene un solo cuadro, es un fondo fijo.
+    // A still WebP also goes through here: with a single frame it is a still wallpaper.
     let mut it = frames_of(&src, &ext)?;
     let f0 = it.next()?.ok()?;
     let first_delay = delay(&f0);
@@ -204,7 +204,7 @@ fn load_anim(src: Src, name: &str, max: (u32, u32)) -> Option<Wall> {
     drop(it);
     let (tx, rx) = sync_channel(1);
     std::thread::spawn(move || {
-        // La primera vuelta empieza en el segundo cuadro (el primero ya se mostró).
+        // The first pass starts at the second frame (the first one is already shown).
         let mut skip = 1;
         loop {
             let Some(frames) = frames_of(&src, &ext) else {
@@ -215,12 +215,12 @@ fn load_anim(src: Src, name: &str, max: (u32, u32)) -> Option<Wall> {
                 let Ok(f) = f else { break };
                 let d = delay(&f);
                 if tx.send((fit(f.into_buffer(), max), d)).is_err() {
-                    return; // el fondo cambió o se cerró la app
+                    return; // the wallpaper changed or the app exited
                 }
                 sent += 1;
             }
             if sent == 0 && skip == 0 {
-                return; // archivo ilegible: no dar vueltas en vacío
+                return; // unreadable file: do not spin
             }
             skip = 0;
         }
@@ -231,7 +231,7 @@ fn load_anim(src: Src, name: &str, max: (u32, u32)) -> Option<Wall> {
         frames: rx,
     })
 }
-/// Reduce la imagen si es más grande que `max` (conservando proporción).
+/// Scales the image down if it is larger than `max` (keeping the aspect ratio).
 fn fit(img: RgbaImage, max: (u32, u32)) -> RgbaImage {
     let (w, h) = img.dimensions();
     let k = (max.0 as f32 / w as f32).max(max.1 as f32 / h as f32);
@@ -245,11 +245,11 @@ fn fit(img: RgbaImage, max: (u32, u32)) -> RgbaImage {
     imageops::resize(&img, nw, nh, imageops::FilterType::Triangle)
 }
 
-/// Color de acento sacado del fondo: el tono más presente entre los píxeles con color,
-/// con la misma saturación y brillo que los colores de Ajustes. `None` si es casi gris.
+/// Accent color taken from the wallpaper: the most common hue among colored pixels,
+/// with the same saturation and brightness as the Settings colors. `None` if nearly gray.
 pub fn accent_from(img: &RgbaImage) -> Option<Rgb> {
     let small = imageops::thumbnail(img, 48, 48);
-    let mut bins = [(0.0f32, 0.0f32, 0.0f32); 36]; // peso, suma sen, suma cos
+    let mut bins = [(0.0f32, 0.0f32, 0.0f32); 36]; // weight, sin sum, cos sum
     for p in small.pixels() {
         let (h, s, v) = crate::gfx::to_hsv((p[0], p[1], p[2]));
         if s < 0.25 || v < 0.25 || p[3] < 128 {
@@ -263,7 +263,7 @@ pub fn accent_from(img: &RgbaImage) -> Option<Rgb> {
         b.2 += w * r.cos();
     }
     let total: f32 = bins.iter().map(|b| b.0).sum();
-    // Juntar cada casilla con sus vecinas para no partir un tono entre dos.
+    // Merge each bin with its neighbors so a hue is not split between two.
     let best = (0..36)
         .max_by(|&a, &b| {
             let s = |i: usize| bins[(i + 35) % 36].0 + bins[i].0 + bins[(i + 1) % 36].0;
@@ -276,7 +276,7 @@ pub fn accent_from(img: &RgbaImage) -> Option<Rgb> {
         ws += bins[i].1;
         wc += bins[i].2;
     }
-    // Muy poco color en la imagen: mejor no cambiar el acento.
+    // Very little color in the image: better not to change the accent.
     if wt < 0.03 * (small.width() * small.height()) as f32 {
         return None;
     }
@@ -289,7 +289,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn incluidos_se_cargan() {
+    fn built_ins_load() {
         let l = list();
         assert!(l.len() >= BUILTINS.len());
         for b in BUILTINS {
@@ -307,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn extensiones() {
+    fn extensions() {
         assert!(has_image_ext("playa.JPG"));
         assert!(has_image_ext("lluvia.gif"));
         assert!(has_image_ext("x.webp"));
@@ -316,8 +316,8 @@ mod tests {
     }
 
     #[test]
-    fn acento_de_imagen() {
-        // Mitad naranja intenso, mitad gris: gana el naranja.
+    fn accent_from_image() {
+        // Half bright orange, half gray: orange wins.
         let img = RgbaImage::from_fn(64, 64, |x, _| {
             if x < 32 {
                 image::Rgba([240, 120, 30, 255])
@@ -327,13 +327,13 @@ mod tests {
         });
         let (h, _, _) = crate::gfx::to_hsv(accent_from(&img).unwrap());
         assert!((h - 26.0).abs() < 8.0, "tono {h}");
-        // Todo gris: sin acento.
+        // All gray: no accent.
         let gris = RgbaImage::from_pixel(32, 32, image::Rgba([120, 120, 120, 255]));
         assert_eq!(accent_from(&gris), None);
     }
 
     #[test]
-    fn reduce_solo_si_sobra() {
+    fn scales_down_only_when_larger() {
         let img = RgbaImage::new(4000, 2000);
         let r = fit(img, (1920, 1080));
         assert_eq!(r.dimensions(), (2160, 1080));

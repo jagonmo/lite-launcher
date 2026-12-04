@@ -1,4 +1,4 @@
-//! Incrusta el ícono de la pluma en el .exe de Windows (barra de tareas, Explorador, Alt+Tab).
+//! Embeds the feather icon in the Windows .exe (taskbar, Explorer, Alt+Tab).
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/icon.ico");
@@ -9,7 +9,7 @@ fn main() {
         res.set("ProductName", "LiteLauncher");
         res.set("FileDescription", "LiteLauncher");
         if let Err(e) = res.compile() {
-            println!("cargo:warning=no se pudo incrustar el ícono: {e}");
+            println!("cargo:warning=could not embed the icon: {e}");
         }
     }
 }

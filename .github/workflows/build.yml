@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # necesario para publicar el Release en tags
+  contents: write   # needed to publish the Release on tags
 
 jobs:
   build:
@@ -18,7 +18,7 @@ jobs:
         include:
           - os: windows-latest
             artifact: LiteLauncher-windows-x64
-          # 22.04 = glibc más antigua -> el binario corre en más distros (incluido SteamOS)
+          # 22.04 = older glibc -> the binary runs on more distros (including SteamOS)
           - os: ubuntu-22.04
             artifact: LiteLauncher-linux-x64
     runs-on: ${{ matrix.os }}
@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Dependencias (Linux)
+      - name: Dependencies (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
 
@@ -34,13 +34,13 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Pruebas
+      - name: Tests
         run: cargo test --release
 
-      - name: Compilar
+      - name: Build
         run: cargo build --release
 
-      - name: Empaquetar
+      - name: Package
         shell: bash
         run: |
           mkdir dist
@@ -50,7 +50,7 @@ jobs:
             tar -czf dist/LiteLauncher-linux-x64.tar.gz -C target/release litelauncher
           fi
 
-      - name: Subir artefacto
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
@@ -67,7 +67,7 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Publicar Release
+      - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*

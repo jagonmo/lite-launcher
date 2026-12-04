@@ -1,5 +1,5 @@
-//! Registro propio de cuándo se lanzó cada juego (`state.json`, junto a `games.json`).
-//! Sirve para "Continuar jugando" aunque la plataforma no reporte la fecha (Epic, manuales).
+//! LiteLauncher's own record of when each game was launched (`state.json`, next to `games.json`).
+//! Powers "Continue playing" even when the platform does not report the date (Epic, manual).
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -40,7 +40,7 @@ pub fn record_played_in(file: &Path, id: &str, when: i64) {
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}));
-    let obj = root.as_object_mut().expect("es objeto");
+    let obj = root.as_object_mut().expect("is an object");
     let played = obj.entry("played").or_insert_with(|| json!({}));
     if !played.is_object() {
         *played = json!({});
@@ -67,7 +67,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registra_y_lee() {
+    fn records_and_reads() {
         let dir = std::env::temp_dir().join(format!("ll_state_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let f = dir.join("state.json");
@@ -80,7 +80,7 @@ mod tests {
         assert_eq!(m.get("pc:x.exe"), Some(&200));
         fs::write(&f, "{ roto").unwrap();
         assert!(load_played_from(&f).is_empty());
-        record_played_in(&f, "a", 1); // se recupera de un archivo roto
+        record_played_in(&f, "a", 1); // recovers from a broken file
         assert_eq!(load_played_from(&f).get("a"), Some(&1));
         let _ = fs::remove_dir_all(&dir);
     }

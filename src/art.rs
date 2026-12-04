@@ -1,5 +1,5 @@
-//! Carga de arte en hilos aparte: decodificar JPG/PNG, recortar al tamaño exacto,
-//! redondear esquinas y devolver RGBA listo para subir al GPU.
+//! Art loading on separate threads: decode JPG/PNG, crop to the exact size,
+//! round the corners and return RGBA ready to upload to the GPU.
 
 use crate::gfx;
 use image::RgbaImage;
@@ -9,24 +9,24 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
-    /// Portada vertical de las filas.
+    /// Vertical cover for the rows.
     Cover,
-    /// Tarjeta grande "Continuar jugando" (arte ancho, oscurecido a la izquierda).
+    /// Large "Continue playing" card (wide art, darkened on the left).
     Feature,
-    /// Tarjetas recientes de la derecha.
+    /// Recent cards on the right.
     Side,
-    /// Logo del título (sin recorte).
+    /// Title logo (no cropping).
     Logo,
-    /// Fondo difuminado de toda la pantalla.
+    /// Blurred full-screen background.
     Background,
 }
 
 pub struct Request {
     pub key: String,
     pub kind: Kind,
-    /// Rutas candidatas en orden de preferencia (la primera que se pueda leer gana).
+    /// Candidate paths in order of preference (the first readable one wins).
     pub paths: Vec<PathBuf>,
-    /// Nombre del juego (para el respaldo generado).
+    /// Game name (for the generated fallback).
     pub name: String,
     pub w: u32,
     pub h: u32,
@@ -36,7 +36,7 @@ pub struct Request {
 pub struct Loaded {
     pub key: String,
     pub img: Option<RgbaImage>,
-    /// true si no había arte y se generó un respaldo (hay que dibujar el nombre encima).
+    /// true if there was no art and a fallback was generated (the name must be drawn on top).
     pub fallback: bool,
 }
 
@@ -88,7 +88,7 @@ fn process(r: &Request) -> Loaded {
 }
 
 impl Loader {
-    /// `wake` despierta el bucle de eventos cuando hay algo listo.
+    /// `wake` wakes the event loop when something is ready.
     pub fn spawn(workers: usize, wake: impl Fn() + Send + Sync + 'static) -> Self {
         let (tx, rx_req) = channel::<Request>();
         let (tx_done, rx) = channel::<Loaded>();
@@ -123,11 +123,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn respaldo_sin_archivo_y_tamano_exacto() {
+    fn fallback_without_file_and_exact_size() {
         let r = Request {
             key: "k".into(),
             kind: Kind::Cover,
-            paths: vec![PathBuf::from("/no/existe.jpg")],
+            paths: vec![PathBuf::from("/does/not/exist.jpg")],
             name: "Hades".into(),
             w: 100,
             h: 150,
@@ -137,11 +137,11 @@ mod tests {
         assert!(l.fallback);
         let img = l.img.unwrap();
         assert_eq!(img.dimensions(), (100, 150));
-        assert_eq!(img.get_pixel(0, 0)[3], 0); // esquina redondeada
+        assert_eq!(img.get_pixel(0, 0)[3], 0); // rounded corner
     }
 
     #[test]
-    fn decodifica_png_real() {
+    fn decodes_real_png() {
         let dir = std::env::temp_dir().join(format!("ll_art_png_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("hero.png");
@@ -151,7 +151,7 @@ mod tests {
         let l = process(&Request {
             key: "k".into(),
             kind: Kind::Side,
-            paths: vec![PathBuf::from("/no/existe.jpg"), p],
+            paths: vec![PathBuf::from("/does/not/exist.jpg"), p],
             name: "x".into(),
             w: 120,
             h: 40,

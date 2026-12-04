@@ -1,11 +1,11 @@
-//! Ajustes en `settings.json` (junto a `games.json`). Se editan desde la pantalla de Ajustes
-//! y se guardan al momento; también se pueden editar a mano.
+//! Settings in `settings.json` (next to `games.json`). They are edited from the Settings screen
+//! and saved immediately; they can also be edited by hand.
 
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Idioma elegido: el del sistema, o uno fijo.
+/// Chosen language: the system's, or a fixed one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LangPref {
     Auto,
@@ -33,21 +33,21 @@ impl LangPref {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
-    /// Color de acento (bordes de selección, botones, pluma).
+    /// Accent color (selection borders, buttons, feather).
     pub accent: (u8, u8, u8),
-    /// Animación de la pluma al iniciar.
+    /// Feather animation at startup.
     pub boot_animation: bool,
-    /// Sonido del "latido" de la pluma.
+    /// Feather "heartbeat" sound.
     pub boot_sound: bool,
-    /// Hora en formato 24 h (si no, 12 h).
+    /// 24-hour clock (otherwise 12-hour).
     pub clock_24h: bool,
-    /// Idioma de la interfaz.
+    /// UI language.
     pub language: LangPref,
-    /// Íconos de las tiendas instaladas en la barra superior.
+    /// Icons of the installed stores in the top bar.
     pub show_stores: bool,
-    /// Archivo de la carpeta `wallpapers` usado de fondo ("" = portada del juego enfocado).
+    /// File from the `wallpapers` folder used as background ("" = focused game's art).
     pub wallpaper: String,
-    /// El color de acento se toma del fondo de pantalla.
+    /// The accent color is taken from the wallpaper.
     pub accent_sync: bool,
 }
 
@@ -119,7 +119,7 @@ pub fn load_from(file: &Path) -> Settings {
     }
 }
 
-/// Guarda conservando claves que no conocemos (por si una versión futura agrega más).
+/// Saves while keeping keys we do not know (in case a future version adds more).
 pub fn save_to(path: &Path, s: &Settings) -> Result<(), String> {
     let mut root = fs::read_to_string(path)
         .ok()
@@ -153,7 +153,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn valores_y_respaldos() {
+    fn values_and_fallbacks() {
         let s = parse(r##"{ "accent": "#46C878", "boot_sound": false, "language": "en" }"##);
         assert_eq!(s.accent, (70, 200, 120));
         assert!(!s.boot_sound);
@@ -171,7 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn crea_archivo_por_defecto() {
+    fn creates_default_file() {
         let dir = std::env::temp_dir().join(format!("ll_settings_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let f = dir.join("settings.json");
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn guarda_y_conserva_claves_ajenas() {
+    fn saves_and_keeps_unknown_keys() {
         let dir = std::env::temp_dir().join(format!("ll_settings_save_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let f = dir.join("settings.json");

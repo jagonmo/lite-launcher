@@ -1,9 +1,9 @@
-//! Utilidades gráficas en CPU: todo se pre-dibuja una vez en RGBA y luego se sube como
-//! textura. Así el GPU solo copia rectángulos (barato) y el CPU descansa.
+//! CPU graphics helpers: everything is pre-drawn once into RGBA and then uploaded as a
+//! texture. That way the GPU only copies rectangles (cheap) and the CPU stays idle.
 
 use image::{imageops, RgbaImage};
 
-/// Distancia con signo a un rectángulo redondeado centrado en el origen (SDF).
+/// Signed distance to a rounded rectangle centered at the origin (SDF).
 fn sdf_round_rect(px: f32, py: f32, hw: f32, hh: f32, r: f32) -> f32 {
     let qx = px.abs() - (hw - r);
     let qy = py.abs() - (hh - r);
@@ -12,20 +12,20 @@ fn sdf_round_rect(px: f32, py: f32, hw: f32, hh: f32, r: f32) -> f32 {
     (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - r
 }
 
-/// Cobertura (0..1) del píxel (x, y) dentro de un rectángulo redondeado w×h con radio r.
+/// Coverage (0..1) of pixel (x, y) inside a w×h rounded rectangle with radius r.
 fn coverage(x: u32, y: u32, w: u32, h: u32, r: f32) -> f32 {
     let px = x as f32 + 0.5 - w as f32 / 2.0;
     let py = y as f32 + 0.5 - h as f32 / 2.0;
     (0.5 - sdf_round_rect(px, py, w as f32 / 2.0, h as f32 / 2.0, r)).clamp(0.0, 1.0)
 }
 
-/// Redondea las esquinas de una imagen (antialiasing incluido).
+/// Rounds the corners of an image (antialiased).
 pub fn round_corners(img: &mut RgbaImage, r: f32) {
     let (w, h) = img.dimensions();
     let r = r.min(w as f32 / 2.0).min(h as f32 / 2.0);
     let ri = r.ceil() as u32 + 1;
     for y in 0..h {
-        // Solo las franjas de las esquinas necesitan trabajo.
+        // Only the corner strips need work.
         let in_band_y = y < ri || y + ri >= h;
         for x in 0..w {
             if !in_band_y && !(x < ri || x + ri >= w) {
@@ -41,14 +41,14 @@ pub fn round_corners(img: &mut RgbaImage, r: f32) {
     }
 }
 
-/// Rectángulo redondeado sólido blanco (se tiñe con color_mod).
+/// Solid white rounded rectangle (tinted with color_mod).
 pub fn round_rect(w: u32, h: u32, r: f32) -> RgbaImage {
     RgbaImage::from_fn(w, h, |x, y| {
         image::Rgba([255, 255, 255, (coverage(x, y, w, h, r) * 255.0) as u8])
     })
 }
 
-/// Contorno de rectángulo redondeado blanco de grosor `t` (borde de selección).
+/// White rounded-rectangle outline of thickness `t` (selection border).
 pub fn round_ring(w: u32, h: u32, r: f32, t: f32) -> RgbaImage {
     RgbaImage::from_fn(w, h, |x, y| {
         let px = x as f32 + 0.5 - w as f32 / 2.0;
@@ -60,8 +60,8 @@ pub fn round_ring(w: u32, h: u32, r: f32, t: f32) -> RgbaImage {
     })
 }
 
-/// Sombra suave: rectángulo redondeado negro con caída gradual de `blur` px alrededor.
-/// La imagen mide (w + 2·blur) × (h + 2·blur).
+/// Soft shadow: black rounded rectangle with a gradual `blur` px falloff around it.
+/// The image measures (w + 2·blur) × (h + 2·blur).
 pub fn shadow(w: u32, h: u32, r: f32, blur: f32, strength: f32) -> RgbaImage {
     let b = blur.ceil() as u32;
     let (tw, th) = (w + 2 * b, h + 2 * b);
@@ -75,12 +75,12 @@ pub fn shadow(w: u32, h: u32, r: f32, blur: f32, strength: f32) -> RgbaImage {
     })
 }
 
-/// Círculo blanco con antialiasing.
+/// Antialiased white circle.
 pub fn circle(d: u32) -> RgbaImage {
     round_rect(d, d, d as f32 / 2.0)
 }
 
-/// Escala y recorta para llenar w×h sin deformar (como `object-fit: cover`).
+/// Scales and crops to fill w×h without distortion (like `object-fit: cover`).
 pub fn fill_crop(src: &RgbaImage, w: u32, h: u32, focus_y: f32) -> RgbaImage {
     let (sw, sh) = src.dimensions();
     let scale = (w as f32 / sw as f32).max(h as f32 / sh as f32);
@@ -94,7 +94,7 @@ pub fn fill_crop(src: &RgbaImage, w: u32, h: u32, focus_y: f32) -> RgbaImage {
     imageops::crop_imm(&resized, x, y, w, h).to_image()
 }
 
-/// Escala para caber dentro de w×h conservando proporción (logos).
+/// Scales to fit inside w×h keeping the aspect ratio (logos).
 pub fn fit(src: &RgbaImage, w: u32, h: u32) -> RgbaImage {
     let (sw, sh) = src.dimensions();
     let scale = (w as f32 / sw as f32).min(h as f32 / sh as f32).min(1.0);
@@ -105,7 +105,7 @@ pub fn fit(src: &RgbaImage, w: u32, h: u32) -> RgbaImage {
     imageops::resize(src, nw, nh, imageops::FilterType::Triangle)
 }
 
-/// Oscurece hacia la izquierda (para leer texto sobre el arte de la tarjeta destacada).
+/// Darkens towards the left (so text is readable over the featured card art).
 pub fn shade_left(img: &mut RgbaImage, max_alpha: f32) {
     let (w, _) = img.dimensions();
     for (x, _, p) in img.enumerate_pixels_mut() {
@@ -116,7 +116,7 @@ pub fn shade_left(img: &mut RgbaImage, max_alpha: f32) {
     }
 }
 
-/// Oscurece hacia abajo (texto en la parte inferior de las tarjetas).
+/// Darkens towards the bottom (text at the bottom of the cards).
 pub fn shade_bottom(img: &mut RgbaImage, max_alpha: f32) {
     let (_, h) = img.dimensions();
     for (_, y, p) in img.enumerate_pixels_mut() {
@@ -130,7 +130,7 @@ pub fn shade_bottom(img: &mut RgbaImage, max_alpha: f32) {
     }
 }
 
-/// Oscurece uniformemente.
+/// Darkens uniformly.
 pub fn darken(img: &mut RgbaImage, amount: f32) {
     for p in img.pixels_mut() {
         for c in 0..3 {
@@ -139,13 +139,13 @@ pub fn darken(img: &mut RgbaImage, amount: f32) {
     }
 }
 
-/// Fondo difuminado: muy pequeño + desenfoque; el GPU lo estira con filtro lineal.
+/// Blurred background: very small + blur; the GPU stretches it with linear filtering.
 pub fn blurred_background(src: &RgbaImage) -> RgbaImage {
     let small = fill_crop(src, 128, 72, 0.4);
     imageops::blur(&small, 3.0)
 }
 
-/// Tarjeta de respaldo cuando no hay arte: degradado con tono derivado del nombre.
+/// Fallback card when there is no art: gradient with a hue derived from the name.
 pub fn fallback_art(name: &str, w: u32, h: u32) -> RgbaImage {
     let hash = name
         .bytes()
@@ -185,7 +185,7 @@ pub fn hsv(h: f32, s: f32, v: f32) -> (u8, u8, u8) {
     )
 }
 
-/// (r, g, b) -> (tono 0..360, saturación 0..1, valor 0..1)
+/// (r, g, b) -> (hue 0..360, saturation 0..1, value 0..1)
 pub fn to_hsv(c: (u8, u8, u8)) -> (f32, f32, f32) {
     let (r, g, b) = (c.0 as f32 / 255.0, c.1 as f32 / 255.0, c.2 as f32 / 255.0);
     let max = r.max(g).max(b);
@@ -203,7 +203,7 @@ pub fn to_hsv(c: (u8, u8, u8)) -> (f32, f32, f32) {
     (h, if max == 0.0 { 0.0 } else { d / max }, max)
 }
 
-/// Barra con todos los tonos (para el control de tono personalizado).
+/// Bar with every hue (for the custom hue control).
 pub fn hue_bar(w: u32, h: u32) -> RgbaImage {
     let mut img = RgbaImage::from_fn(w, h, |x, _| {
         let (r, g, b) = hsv(x as f32 / w as f32 * 360.0, 0.62, 0.98);
@@ -228,17 +228,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn esquinas_transparentes_centro_opaco() {
+    fn transparent_corners_opaque_center() {
         let mut img = RgbaImage::from_pixel(40, 30, image::Rgba([200, 100, 50, 255]));
         round_corners(&mut img, 10.0);
         assert_eq!(img.get_pixel(0, 0)[3], 0);
         assert_eq!(img.get_pixel(39, 29)[3], 0);
         assert_eq!(img.get_pixel(20, 15)[3], 255);
-        assert_eq!(img.get_pixel(20, 0)[3], 255); // borde recto: intacto
+        assert_eq!(img.get_pixel(20, 0)[3], 255); // straight edge: untouched
     }
 
     #[test]
-    fn recorte_llena_tamano_exacto() {
+    fn crop_fills_exact_size() {
         let src = RgbaImage::new(600, 900);
         assert_eq!(fill_crop(&src, 200, 300, 0.5).dimensions(), (200, 300));
         assert_eq!(fill_crop(&src, 300, 100, 0.5).dimensions(), (300, 100));
@@ -247,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn colores() {
+    fn colors() {
         assert_eq!(parse_hex("#5AAAFF"), Some((90, 170, 255)));
         assert_eq!(parse_hex("5aaaff"), Some((90, 170, 255)));
         assert_eq!(parse_hex("#12"), None);

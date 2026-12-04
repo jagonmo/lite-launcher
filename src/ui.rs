@@ -1,10 +1,10 @@
-//! Interfaz: inicio estilo C (destacado + recientes + filas por plataforma), barra de
-//! estado, navegación con control y animación de arranque con la pluma.
+//! UI: style C home (featured + recents + per-platform rows), status bar,
+//! controller navigation and the feather boot animation.
 //!
-//! Todo lo costoso (arte, texto, formas redondeadas, sombras) se dibuja una vez en CPU y se
-//! sube como textura; cada cuadro solo copia texturas. Sin animaciones en curso no se redibuja.
+//! Everything expensive (art, text, rounded shapes, shadows) is drawn once on the CPU and
+//! uploaded as a texture; each frame only copies textures. With no animation running, nothing is redrawn.
 
-// Las funciones de dibujo reciben posición, tamaño, opacidad y color: muchos parámetros es lo natural.
+// Drawing functions take position, size, opacity and color: many parameters is natural here.
 #![allow(clippy::too_many_arguments)]
 
 use crate::art::{Kind, Loaded, Loader, Request};
@@ -38,15 +38,15 @@ const DIM: Rgb = (150, 158, 175);
 const SOFT: Rgb = (205, 212, 225);
 const PANEL: Rgb = (30, 34, 46);
 
-// Momentos de la animación de arranque (segundos).
-const T_LAND: f32 = 1.0; // la pluma se posa: latido + sonido
+// Boot animation timestamps (seconds).
+const T_LAND: f32 = 1.0; // the feather lands: heartbeat + sound
 const T_LOGO_OUT: f32 = 1.85;
-const T_UI: f32 = 2.15; // empieza a entrar la interfaz
+const T_UI: f32 = 2.15; // the UI starts coming in
 const T_DONE: f32 = 3.6;
-/// La pluma va más despacio que el resto: su parte (hasta T_UI) dura este factor más.
+/// The feather runs slower than the rest: its part (up to T_UI) lasts this factor longer.
 const BOOT_SLOW: f32 = 1.4;
 
-/// Tiempo real → tiempo de la animación: lento durante la pluma, normal después.
+/// Real time → animation time: slow during the feather, normal afterwards.
 fn boot_clock(t: f32) -> f32 {
     if t < T_UI * BOOT_SLOW {
         t / BOOT_SLOW
@@ -55,16 +55,16 @@ fn boot_clock(t: f32) -> f32 {
     }
 }
 
-// ------------------------------------------------------------------ texturas
+// ------------------------------------------------------------------ textures
 
-/// Fondo de pantalla propio ya en la GPU; si es animado, el canal trae los cuadros siguientes.
+/// Custom wallpaper already on the GPU; if animated, the channel brings the next frames.
 struct WallState {
     tex: Tex,
     frames: Option<Receiver<(RgbaImage, Duration)>>,
     next: Instant,
 }
 
-/// Textura con su tamaño. Se destruye explícitamente (feature `unsafe_textures`).
+/// Texture with its size. Destroyed explicitly (`unsafe_textures` feature).
 pub struct Tex {
     t: Option<Texture>,
     pub w: u32,
@@ -75,7 +75,7 @@ pub struct Tex {
 impl Drop for Tex {
     fn drop(&mut self) {
         if let Some(t) = self.t.take() {
-            // SAFETY: App suelta todas las texturas antes de destruir el renderer.
+            // SAFETY: App releases every texture before the renderer is destroyed.
             unsafe { t.destroy() };
         }
     }
@@ -83,7 +83,7 @@ impl Drop for Tex {
 
 pub fn upload(tc: &TextureCreator<WindowContext>, img: &RgbaImage) -> Option<Tex> {
     let (w, h) = img.dimensions();
-    // ABGR8888 en little-endian = bytes R,G,B,A en memoria.
+    // ABGR8888 on little-endian = bytes R,G,B,A in memory.
     let mut t = tc
         .create_texture_static(PixelFormatEnum::ABGR8888, w, h)
         .ok()?;
@@ -126,7 +126,7 @@ fn blit(
         return;
     }
     if let Some(tex) = &mut t.t {
-        // Los estados de textura son compartidos: se fijan en cada uso.
+        // Texture states are shared: they are set on every use.
         tex.set_alpha_mod((alpha.clamp(0.0, 1.0) * 255.0) as u8);
         tex.set_color_mod(tint.0, tint.1, tint.2);
         let _ = c.copy(tex, None, rect(x, y, w, h));
@@ -173,7 +173,7 @@ fn fill(c: &mut Canvas<Window>, x: f32, y: f32, w: f32, h: f32, col: Rgb, alpha:
     let _ = c.fill_rect(rect(x, y, w, h));
 }
 
-// ------------------------------------------------------------------ animación
+// ------------------------------------------------------------------ animation
 
 fn clamp01(x: f32) -> f32 {
     x.clamp(0.0, 1.0)
@@ -184,11 +184,11 @@ fn ease_out(p: f32) -> f32 {
 fn ease_in(p: f32) -> f32 {
     clamp01(p).powi(3)
 }
-/// Progreso suavizado de una entrada que empieza en `start` y dura `dur`.
+/// Eased progress of an entrance that starts at `start` and lasts `dur`.
 fn intro(t: f32, start: f32, dur: f32) -> f32 {
     ease_out((t - start) / dur)
 }
-/// Acerca `v` a `target` de forma exponencial (independiente de los FPS).
+/// Moves `v` towards `target` exponentially (independent of FPS).
 fn approach(v: &mut f32, target: f32, dt: f32) -> bool {
     let k = 1.0 - (-dt * 14.0).exp();
     *v += (target - *v) * k;
@@ -200,7 +200,7 @@ fn approach(v: &mut f32, target: f32, dt: f32) -> bool {
     }
 }
 
-// ------------------------------------------------------------------ disposición
+// ------------------------------------------------------------------ layout
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Dir {
@@ -215,11 +215,11 @@ pub enum Focus {
     Feature,
     Side(usize),
     Row(usize, usize),
-    /// Ícono de tienda en la barra superior.
+    /// Store icon in the top bar.
     Store(usize),
 }
 
-/// Medidas de pantalla (diseño pensado a 1920×1080 y escalado).
+/// Screen measurements (designed at 1920×1080 and scaled).
 #[derive(Clone, Copy)]
 struct Lay {
     w: f32,
@@ -279,25 +279,25 @@ impl Lay {
 
 // ------------------------------------------------------------------ app
 
-/// Botones que aparecen en pantalla (el glifo depende del dispositivo).
+/// On-screen buttons (the glyph depends on the device).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Btn {
     Confirm,
     Refresh,
     Back,
     Menu,
-    /// X en Xbox, □ en PlayStation, Y en Nintendo: cerrar una tienda.
+    /// X on Xbox, □ on PlayStation, Y on Nintendo: close a store.
     Close,
 }
 
-/// Pantalla visible.
+/// Visible screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
     Home,
     Settings,
 }
 
-/// Zona que se puede señalar o pulsar con el ratón.
+/// Area that can be pointed at or clicked with the mouse.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Hit {
     Card(Focus),
@@ -306,7 +306,7 @@ pub enum Hit {
     Item(usize),
     Swatch(usize),
     Hue,
-    /// Botón de la barra inferior (con ratón o pantalla táctil se puede pulsar).
+    /// Bottom bar button (can be pressed with the mouse or touch screen).
     Foot(Btn),
 }
 
@@ -326,7 +326,7 @@ pub struct Icons {
 }
 
 pub struct App {
-    // Orden de campos = orden de destrucción: primero todas las texturas, al final el canvas.
+    // Field order = drop order: all textures first, the canvas last.
     arts: HashMap<String, Tex>,
     texts: HashMap<String, Tex>,
     shapes: HashMap<String, Tex>,
@@ -373,26 +373,26 @@ pub struct App {
     pub status_until: Option<Instant>,
     pub dirty: bool,
     pub animating: bool,
-    /// Qué pidió el último cuadro animado (solo para diagnóstico).
+    /// What the last animated frame asked for (diagnostics only).
     pub anim_reason: &'static str,
     pub focused: bool,
-    /// El ratón se apartó de todo: no se dibuja el foco hasta volver a usar flechas o el ratón.
+    /// The mouse moved away from everything: focus is not drawn until arrows or the mouse are used again.
     mouse_away: bool,
-    /// Archivos de la carpeta de fondos (se relee al abrir Ajustes).
+    /// Files in the wallpapers folder (re-read when Settings opens).
     walls: Vec<String>,
     last_frame: Instant,
-    /// Dispositivo usado por última vez (define los botones que se muestran).
+    /// Last device used (decides which buttons are shown).
     pub input: InputKind,
-    /// Zonas clicables del último cuadro (x, y, w, h).
+    /// Clickable areas of the last frame (x, y, w, h).
     hits: Vec<(Hit, (f32, f32, f32, f32))>,
-    /// Elemento bajo el puntero (solo para iluminar el engrane).
+    /// Element under the pointer (for hover highlighting).
     hover: Option<Hit>,
     pub screen: Screen,
     stores: Vec<Store>,
     store_run: Vec<bool>,
     store_ch: (Sender<Vec<bool>>, Receiver<Vec<bool>>),
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// Ajustes: sección elegida y opción enfocada (`None` = la lista de secciones).
+    /// Settings: selected section and focused option (`None` = the section list).
     set_sec: usize,
     set_item: Option<usize>,
     set_since: Instant,
@@ -490,7 +490,7 @@ impl App {
         }
     }
 
-    /// Libera todas las texturas antes de que se destruya el renderer.
+    /// Releases every texture before the renderer is destroyed.
     pub fn shutdown(&mut self) {
         self.store_tex.clear();
         self.wall = None;
@@ -500,7 +500,7 @@ impl App {
         self.playing = None;
     }
 
-    // ---------------------------------------------------------------- datos
+    // ---------------------------------------------------------------- data
 
     pub fn set_games(&mut self, games: Vec<Game>) {
         let keep = self.focused_game().map(|g| g.id.clone());
@@ -515,7 +515,7 @@ impl App {
         rec.sort_by_key(|&i| std::cmp::Reverse(self.games[i].last_played));
         rec.truncate(3);
         if rec.is_empty() && !self.games.is_empty() {
-            rec.push(0); // sin historial: destacar el primero
+            rec.push(0); // no history: feature the first one
         }
         self.recents = rec;
 
@@ -536,7 +536,7 @@ impl App {
         self.row_scroll.resize(self.rows.len(), 0.0);
         self.row_target.resize(self.rows.len(), 0.0);
 
-        // Conservar el juego enfocado si sigue existiendo.
+        // Keep the focused game if it still exists.
         self.focus = if self.games.is_empty() {
             None
         } else {
@@ -553,10 +553,10 @@ impl App {
         self.dirty = true;
     }
 
-    // ---------------------------------------------------------------- fondo
+    // ---------------------------------------------------------------- wallpaper
 
-    /// Carga el fondo elegido en Ajustes (o lo quita). Si el acento va sincronizado, lo toma
-    /// del fondo.
+    /// Loads the wallpaper chosen in Settings (or removes it). If the accent is synced, takes it
+    /// from the wallpaper.
     pub fn load_wallpaper(&mut self) {
         self.wall = None;
         self.dirty = true;
@@ -602,14 +602,14 @@ impl App {
         }
     }
 
-    /// Cuándo toca el siguiente cuadro del fondo animado (para que el bucle despierte a tiempo).
+    /// When the next frame of the animated wallpaper is due (so the loop wakes up on time).
     pub fn next_wake(&self) -> Option<Instant> {
         let w = self.wall.as_ref()?;
         w.frames.as_ref()?;
         self.focused.then_some(w.next)
     }
 
-    /// Pasa al siguiente cuadro del fondo animado si ya toca.
+    /// Advances to the next frame of the animated wallpaper if it is due.
     fn advance_wallpaper(&mut self) {
         if !self.focused {
             return;
@@ -634,19 +634,19 @@ impl App {
                         w.tex = t;
                     }
                 }
-                // Si el equipo se atrasó, no intentar recuperar los cuadros perdidos.
+                // If the machine fell behind, do not try to catch up on lost frames.
                 w.next = (w.next + d).max(now);
                 self.dirty = true;
             }
-            // El hilo aún decodifica: reintentar enseguida.
+            // The thread is still decoding: retry right away.
             Err(std::sync::mpsc::TryRecvError::Empty) => w.next = now + Duration::from_millis(5),
             Err(_) => w.frames = None,
         }
     }
 
-    // ---------------------------------------------------------------- tiendas
+    // ---------------------------------------------------------------- stores
 
-    /// Tiendas detectadas; `wake` despierta el bucle cuando llega su estado (abierta/cerrada).
+    /// Detected stores; `wake` wakes the loop when their state (running/closed) arrives.
     pub fn set_stores(&mut self, stores: Vec<Store>, wake: Option<Arc<dyn Fn() + Send + Sync>>) {
         self.store_tex = stores
             .iter()
@@ -667,7 +667,7 @@ impl App {
         }
     }
 
-    /// Revisa en segundo plano qué tiendas están abiertas, tras cada espera (ms) indicada.
+    /// Checks in the background which stores are running, after each given delay (ms).
     pub fn refresh_stores(&self, delays_ms: &[u64]) {
         if self.stores.is_empty() {
             return;
@@ -689,12 +689,12 @@ impl App {
         });
     }
 
-    /// Marca una tienda como abierta (para capturas de prueba).
+    /// Marks a store as running (for test screenshots).
     pub fn set_store_running(&mut self, i: usize, on: bool) {
         if let Some(r) = self.store_run.get_mut(i) {
             *r = on;
         }
-        // Ignorar la revisión real de procesos que ya esté en camino.
+        // Ignore any real process check already on its way.
         self.store_ch = std::sync::mpsc::channel();
     }
 
@@ -721,7 +721,7 @@ impl App {
         self.refresh_stores(&[1500, 5000, 12000]);
     }
 
-    /// Botón X (□ / Y en Nintendo), tecla X o clic derecho: cerrar la tienda enfocada.
+    /// X button (□ / Y on Nintendo), X key or right click: close the focused store.
     pub fn secondary(&mut self) {
         if self.reveal_focus() {
             return;
@@ -731,7 +731,7 @@ impl App {
         }
     }
 
-    /// Clic derecho sobre un ícono de tienda: cerrarla.
+    /// Right click on a store icon: close it.
     pub fn right_click(&mut self, wx: i32, wy: i32) {
         if let Some((Hit::Card(Focus::Store(i)), _)) = self.hit_at(wx, wy) {
             if self.screen == Screen::Home {
@@ -785,7 +785,7 @@ impl App {
         self.dirty = true;
     }
 
-    // ---------------------------------------------------------------- navegación
+    // ---------------------------------------------------------------- navigation
 
     fn lay(&self) -> Lay {
         Lay::new(
@@ -795,7 +795,7 @@ impl App {
         )
     }
 
-    /// Columna de la fila `r` más cercana a la posición horizontal `x` en pantalla.
+    /// Column of row `r` closest to the horizontal screen position `x`.
     fn nearest(&self, l: &Lay, r: usize, x: f32) -> usize {
         let n = self.rows.get(r).map_or(0, |(_, v)| v.len());
         let scroll = self.row_target.get(r).copied().unwrap_or(0.0);
@@ -811,7 +811,7 @@ impl App {
     fn home_step(&mut self, d: Dir) {
         let ns = self.visible_stores();
         let Some(f) = self.focus else {
-            // Biblioteca vacía: solo quedan las tiendas.
+            // Empty library: only the stores are left.
             if ns > 0 {
                 self.focus = Some(Focus::Store(0));
                 self.dirty = true;
@@ -867,7 +867,7 @@ impl App {
         }
     }
 
-    /// Ajusta los objetivos de desplazamiento para que lo enfocado quede visible.
+    /// Adjusts the scroll targets so the focused item is visible.
     fn follow_focus(&mut self, l: &Lay) {
         match self.focus {
             Some(Focus::Row(r, c)) => {
@@ -920,15 +920,15 @@ impl App {
             .copied()
     }
 
-    /// Puntero encima: ilumina lo que hay debajo como si se hubiera elegido con las flechas
-    /// (sin desplazar la pantalla, para que nada "salte" bajo el ratón).
+    /// Pointer over something: highlights it as if it had been chosen with the arrows
+    /// (without scrolling the screen, so nothing "jumps" under the mouse).
     pub fn hover(&mut self, wx: i32, wy: i32) {
         let hit = self.hit_at(wx, wy).map(|(h, _)| h);
         if hit != self.hover {
             self.hover = hit;
             self.dirty = true;
         }
-        // Al apartar el ratón se apaga el resaltado (con flechas o control sigue visible).
+        // Moving the mouse away turns the highlight off (with arrows or a controller it stays visible).
         if hit.is_none() != self.mouse_away {
             self.mouse_away = hit.is_none();
             self.dirty = true;
@@ -943,7 +943,7 @@ impl App {
         }
     }
 
-    /// Clic: enfoca; si ya estaba enfocado, lo activa (abre el juego, cambia la opción…).
+    /// Click: focuses; if it was already focused, activates it (opens the game, changes the option…).
     pub fn click(&mut self, wx: i32, wy: i32) {
         let Some((hit, r)) = self.hit_at(wx, wy) else {
             return;
@@ -985,8 +985,8 @@ impl App {
         self.dirty = true;
     }
 
-    /// Vuelve a mostrar el foco oculto por el ratón. Devuelve true si estaba oculto: esa
-    /// pulsación solo lo muestra (para no lanzar algo que no se veía seleccionado).
+    /// Shows focus hidden by the mouse again. Returns true if it was hidden: that press
+    /// only reveals it (so nothing launches that did not look selected).
     fn reveal_focus(&mut self) -> bool {
         if self.mouse_away {
             self.mouse_away = false;
@@ -996,7 +996,7 @@ impl App {
         false
     }
 
-    /// Foco tal como se dibuja (ninguno si el ratón se apartó).
+    /// Focus as drawn (none if the mouse moved away).
     fn shown_focus(&self) -> Option<Focus> {
         if self.mouse_away {
             None
@@ -1005,7 +1005,7 @@ impl App {
         }
     }
 
-    /// Acción de un botón de la barra inferior pulsado con el ratón o el dedo.
+    /// Action of a bottom bar button pressed with the mouse or a finger.
     fn press(&mut self, b: Btn) {
         self.mouse_away = false;
         match b {
@@ -1018,7 +1018,7 @@ impl App {
         self.dirty = true;
     }
 
-    /// Botón A / Enter.
+    /// A button / Enter.
     pub fn confirm(&mut self) {
         if self.reveal_focus() {
             return;
@@ -1029,7 +1029,7 @@ impl App {
         }
     }
 
-    /// Botón B / Esc: retrocede; en Inicio, Esc abre Ajustes.
+    /// B button / Esc: goes back; on Home, Esc opens Settings.
     pub fn back(&mut self, from_keyboard: bool) {
         match self.screen {
             Screen::Settings => self.settings_back(),
@@ -1064,9 +1064,9 @@ impl App {
         self.set_status(i18n::fill(tpl, &g.name));
     }
 
-    // ---------------------------------------------------------------- recursos
+    // ---------------------------------------------------------------- resources
 
-    /// Recoge lo que terminaron de cargar los hilos y el estado de red.
+    /// Collects what the threads finished loading and the network state.
     pub fn poll_background(&mut self) {
         self.advance_wallpaper();
         while let Ok(run) = self.store_ch.1.try_recv() {
@@ -1102,7 +1102,7 @@ impl App {
 
     pub fn wait_one_load(&mut self, timeout: std::time::Duration) {
         if let Ok(l) = self.loader.rx.recv_timeout(timeout) {
-            // Reinyectar en el flujo normal.
+            // Feed back into the normal flow.
             self.pending.remove(&l.key);
             if let Some(t) = l.img.and_then(|i| upload(&self.tc, &i)) {
                 self.arts.insert(l.key.clone(), t);
@@ -1121,7 +1121,7 @@ impl App {
         self.dirty = true;
     }
 
-    /// Pide un arte (si no está listo devuelve la clave igualmente para dibujar un marcador).
+    /// Requests an art (if not ready, still returns the key so a placeholder is drawn).
     fn art(&mut self, kind: Kind, gi: usize, w: f32, h: f32, radius: f32) -> String {
         let (w, h) = (w.round().max(1.0) as u32, h.round().max(1.0) as u32);
         let g = &self.games[gi];
@@ -1178,7 +1178,7 @@ impl App {
         key
     }
 
-    /// Dibuja un texto ya cacheado; devuelve (ancho, alto).
+    /// Draws an already cached text; returns (width, height).
     fn draw_text(
         &mut self,
         s: &str,
@@ -1232,7 +1232,7 @@ impl App {
         }
     }
 
-    /// Ancho que ocupará el glifo de un botón con diámetro `d`.
+    /// Width the glyph of a button with diameter `d` will take.
     fn glyph_width(&mut self, b: Btn, d: f32) -> f32 {
         if self.input == InputKind::Keyboard {
             let (tw, _) = self.text_size(self.glyph_label(b), d * 0.5, true);
@@ -1242,8 +1242,8 @@ impl App {
         }
     }
 
-    /// Dibuja el glifo del botón como en el control que se está usando.
-    /// `light`: sobre el botón de acento (fondo blanco en vez de gris).
+    /// Draws the button glyph as on the controller in use.
+    /// `light`: on the accent button (white background instead of gray).
     fn glyph(&mut self, b: Btn, x: f32, y: f32, d: f32, a: f32, light: bool) -> f32 {
         let acc = self.settings.accent;
         let bg = if light { WHITE } else { (60, 66, 80) };
@@ -1270,7 +1270,7 @@ impl App {
         }
         let ck = self.shape(format!("circle:{d:.0}"), || gfx::circle(d as u32));
         self.draw_shape(&ck, x, y, d, d, a, bg);
-        // Botón de menú (≡) en Xbox, PlayStation y otros: tres líneas.
+        // Menu button (≡) on Xbox, PlayStation and others: three lines.
         if b == Btn::Menu && self.input != InputKind::Nintendo {
             let (lw, lh) = (d * 0.44, (d * 0.07).max(1.5));
             for k in 0..3 {
@@ -1321,7 +1321,7 @@ impl App {
         w
     }
 
-    /// Sombra + (arte o marcador) + borde de selección. Devuelve si el arte es de respaldo.
+    /// Shadow + (art or placeholder) + selection border. Returns whether the art is a fallback.
     fn card(
         &mut self,
         kind: Kind,
@@ -1355,7 +1355,7 @@ impl App {
             let fade = clamp01(now.duration_since(t.born).as_secs_f32() / 0.25);
             if fade < 1.0 {
                 self.animating = true;
-                self.anim_reason = "fundido arte";
+                self.anim_reason = "art fade";
             }
             blit(&mut self.canvas, t, x, y, w, h, a * fade, (255, 255, 255));
             drawn = fade >= 1.0;
@@ -1383,7 +1383,7 @@ impl App {
         self.fallback.contains(&key)
     }
 
-    // ---------------------------------------------------------------- dibujo
+    // ---------------------------------------------------------------- drawing
 
     pub fn render(&mut self) {
         let (w, h) = self.canvas.output_size().unwrap_or((1280, 720));
@@ -1409,7 +1409,7 @@ impl App {
         } else {
             t
         };
-        // Sin animación de arranque, la interfaz entra de inmediato (con su entrada escalonada).
+        // Without the boot animation the UI comes in right away (with its staggered entrance).
         let ui_t = if self.settings.boot_animation {
             t
         } else {
@@ -1417,7 +1417,7 @@ impl App {
         };
         if ui_t < T_DONE {
             self.animating = true;
-            self.anim_reason = "arranque";
+            self.anim_reason = "boot";
         }
         if self.settings.boot_animation
             && self.settings.boot_sound
@@ -1425,21 +1425,21 @@ impl App {
             && t >= T_LAND
         {
             self.sound_played = true;
-            if let (Some(audio), Some(wav)) = (&self.audio, sound::parse_wav(sound::LATIDO)) {
+            if let (Some(audio), Some(wav)) = (&self.audio, sound::parse_wav(sound::HEARTBEAT)) {
                 self.playing = sound::play(audio, &wav);
             }
         }
 
-        // Desplazamientos suaves.
+        // Smooth scrolling.
         for r in 0..self.rows.len() {
             if approach(&mut self.row_scroll[r], self.row_target[r], dt) {
                 self.animating = true;
-                self.anim_reason = "scroll fila";
+                self.anim_reason = "row scroll";
             }
         }
         if approach(&mut self.page_scroll, self.page_target, dt) {
             self.animating = true;
-            self.anim_reason = "scroll página";
+            self.anim_reason = "page scroll";
         }
 
         self.canvas.set_blend_mode(BlendMode::Blend);
@@ -1447,10 +1447,10 @@ impl App {
             .set_draw_color(sdl2::pixels::Color::RGB(BG.0, BG.1, BG.2));
         self.canvas.clear();
 
-        // 1) Fondo difuminado del juego enfocado, con fundido al cambiar.
+        // 1) Blurred background of the focused game, cross-faded on change.
         let bg_a = intro(ui_t, T_LOGO_OUT, 0.8);
         if let Some(w) = self.wall.as_mut() {
-            // Fondo propio: cubre la pantalla recortando lo que sobre, sin deformar.
+            // Custom wallpaper: covers the screen cropping the excess, without distortion.
             let k = (l.w / w.tex.w as f32).max(l.h / w.tex.h as f32);
             let (ww, wh) = (w.tex.w as f32 * k, w.tex.h as f32 * k);
             blit(
@@ -1474,7 +1474,7 @@ impl App {
         let game_bg = self.wall.is_none();
         if cross < 1.0 && game_bg {
             self.animating = true;
-            self.anim_reason = "fondo";
+            self.anim_reason = "background";
         }
         if let Some(k) = self.bg_prev.clone().filter(|_| game_bg) {
             if let Some(tx) = self.arts.get_mut(&k) {
@@ -1510,11 +1510,11 @@ impl App {
             (BG.1 as f32 * 0.82 + acc.1 as f32 * 0.18) as u8,
             (BG.2 as f32 * 0.82 + acc.2 as f32 * 0.18) as u8,
         );
-        // Velo para que el texto se lea; más ligero sobre un fondo propio para que se vea.
+        // Veil so text is readable; lighter over a custom wallpaper so it shows.
         let veil = if self.wall.is_some() { 0.5 } else { 0.78 };
         fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, tint, veil * bg_a);
 
-        // 2) Contenido (desplazado verticalmente).
+        // 2) Content (scrolled vertically).
         if self.games.is_empty() {
             let a = intro(ui_t, T_UI, 0.5);
             let msg = self.s.empty;
@@ -1535,7 +1535,7 @@ impl App {
             }
         }
 
-        // 3) Degradado inferior para que se lean los botones.
+        // 3) Bottom gradient so the buttons are readable.
         let fh = 150.0 * sc;
         let gk = self.shape("fade".into(), || {
             RgbaImage::from_fn(1, 128, |_, y| {
@@ -1545,7 +1545,7 @@ impl App {
         let fade_a = intro(ui_t, T_UI, 0.5);
         self.draw_shape(&gk, 0.0, l.h - fh, l.w, fh, fade_a, BG);
 
-        // Degradado superior: al desplazar la página, el contenido pasa por debajo de la barra.
+        // Top gradient: when the page scrolls, content passes under the bar.
         let cover_a = clamp01(self.page_scroll / (60.0 * sc));
         if cover_a > 0.0 {
             let th = 200.0 * sc;
@@ -1558,7 +1558,7 @@ impl App {
             self.draw_shape(&tk, 0.0, 0.0, l.w, th, cover_a, tint);
         }
 
-        // 4) Barra superior, botones y aviso (o la pantalla de Ajustes encima).
+        // 4) Top bar, buttons and notice (or the Settings screen on top).
         if self.screen == Screen::Settings {
             self.draw_settings(&l);
         } else {
@@ -1566,7 +1566,7 @@ impl App {
         }
         self.draw_footer(&l, ui_t);
 
-        // 5) Pluma de arranque encima de todo.
+        // 5) Boot feather on top of everything.
         if self.settings.boot_animation && t < T_UI + 0.2 {
             self.draw_boot(&l, t);
         }
@@ -1583,7 +1583,7 @@ impl App {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
 
-        // Tarjeta destacada.
+        // Featured card.
         if let Some(&gi) = self.recents.first() {
             let p = intro(ui_t, 2.2, 0.6);
             let (x, y, w, h) = l.feat;
@@ -1606,7 +1606,7 @@ impl App {
                 SOFT,
                 p,
             );
-            // Logo si existe; si no, el nombre.
+            // Logo if there is one; otherwise the name.
             let (lw, lh) = (w * 0.5, h * 0.36);
             let lk = self.art(Kind::Logo, gi, lw, lh, 0.0);
             let mut ty = y + 84.0 * sc;
@@ -1648,7 +1648,7 @@ impl App {
                 platform_label(&g.platform).to_string()
             };
             self.draw_text(&meta, 28.0 * sc, false, None, x + 44.0 * sc, ty, SOFT, p);
-            // Botón Jugar (con el glifo del control en uso).
+            // Play button (with the glyph of the controller in use).
             let bh = 72.0 * sc;
             let d = 40.0 * sc;
             let gw = self.glyph_width(Btn::Confirm, d);
@@ -1681,7 +1681,7 @@ impl App {
             self.hits.push((Hit::Card(Focus::Feature), (x, y, w, h)));
         }
 
-        // Recientes a la derecha.
+        // Recents on the right.
         for k in 0..self.sides() {
             let gi = self.recents[k + 1];
             let p = intro(ui_t, 2.35 + 0.09 * k as f32, 0.55);
@@ -1718,7 +1718,7 @@ impl App {
             );
         }
 
-        // Filas por plataforma.
+        // Per-platform rows.
         let rows = self.rows.clone();
         for (r, (label, items)) in rows.iter().enumerate() {
             let ly = l.row_label_y(r) - ps;
@@ -1748,7 +1748,7 @@ impl App {
                     .push((Hit::Card(Focus::Row(r, c)), (x, cy, l.cw, l.ch)));
                 if self.shown_focus() == Some(Focus::Row(r, c)) {
                     sel_draw = Some((c, gi, x));
-                    continue; // se dibuja al final, encima
+                    continue; // drawn last, on top
                 }
                 let p = intro(ui_t, 2.6 + 0.1 * r as f32 + 0.045 * c.min(10) as f32, 0.45);
                 let y = cy + 50.0 * sc * (1.0 - p);
@@ -1767,7 +1767,7 @@ impl App {
                 );
                 let fb = self.card(Kind::Cover, gi, x, y, w, h, 15.0 * sc, true, p);
                 if fb {
-                    self.cover_title(gi, x, y, w, h, p, sc); // el nombre ya va dentro
+                    self.cover_title(gi, x, y, w, h, p, sc); // the name is already inside
                 } else {
                     let name = self.games[gi].name.clone();
                     self.draw_text(
@@ -1785,7 +1785,7 @@ impl App {
         }
     }
 
-    /// Nombre sobre una portada generada (cuando no hay arte).
+    /// Name over a generated cover (when there is no art).
     fn cover_title(&mut self, gi: usize, x: f32, y: f32, w: f32, h: f32, a: f32, sc: f32) {
         let name = self.games[gi].name.clone();
         let wrap = w - 28.0 * sc;
@@ -1814,9 +1814,9 @@ impl App {
         let (title_w, _) = self.text_size(s.home, 40.0 * sc, true);
         self.draw_stores(l.m + title_w + 44.0 * sc, 64.0 * sc + dy, sc, p);
 
-        // De derecha a izquierda: % batería, batería, Wi-Fi, Bluetooth, hora.
+        // Right to left: battery %, battery, Wi-Fi, Bluetooth, clock.
         let mut x = l.w - l.m;
-        let cy = 64.0 * sc + dy; // línea central
+        let cy = 64.0 * sc + dy; // center line
         if let Some(b) = self.battery {
             let pct = format!("{}%", b.percent);
             let (tw, th) = self.text_size(&pct, 28.0 * sc, false);
@@ -1861,9 +1861,9 @@ impl App {
             let t = &mut self.icons.wifi[bars.min(3) as usize];
             blit(&mut self.canvas, t, x, cy - ic / 2.0, ic, ic, p, WHITE);
         } else if self.net.bt.is_some() {
-            // nada: sin adaptador inalámbrico no se muestra el ícono
+            // nothing: with no wireless adapter the icon is not shown
         }
-        let _ = &self.icons.wifi_off; // reservado para "Wi-Fi apagado" cuando se pueda distinguir
+        let _ = &self.icons.wifi_off; // reserved for "Wi-Fi off" when it can be told apart
         if let Some(on) = self.net.bt {
             x -= ic + 10.0 * sc;
             let t = if on {
@@ -1877,7 +1877,7 @@ impl App {
         let (tw, th) = self.text_size(&clock, 28.0 * sc, false);
         x -= tw + 22.0 * sc;
         self.draw_text(&clock, 28.0 * sc, false, None, x, cy - th / 2.0, WHITE, p);
-        // Engrane de Ajustes (clic con el ratón; con control: botón Menú).
+        // Settings gear (mouse click; with a controller: Menu button).
         let gs = 36.0 * sc;
         x -= gs + 26.0 * sc;
         let lit = self.hover == Some(Hit::Gear);
@@ -1891,7 +1891,7 @@ impl App {
         ));
     }
 
-    /// Íconos pequeños de las tiendas junto al título; un punto debajo si está abierta.
+    /// Small store icons next to the title; a dot below if the store is running.
     fn draw_stores(&mut self, x0: f32, cy: f32, sc: f32, p: f32) {
         let n = self.visible_stores();
         let sz = 44.0 * sc;
@@ -1927,7 +1927,7 @@ impl App {
                     WHITE,
                 );
             } else {
-                // Sin ícono instalado: cuadro con la inicial.
+                // No installed icon: box with the initial.
                 let bk = self.shape(format!("sbox:{sz:.0}"), || {
                     gfx::round_rect(sz as u32, sz as u32, 11.0 * sc)
                 });
@@ -1957,7 +1957,7 @@ impl App {
             ));
         }
         if let Some(Focus::Store(i)) = self.focus {
-            // Nombre de la tienda enfocada, a la derecha de los íconos.
+            // Name of the focused store, to the right of the icons.
             let name = self.stores.get(i).map(|st| st.name).unwrap_or("");
             let (_, th) = self.text_size(name, 24.0 * sc, false);
             let x = x0 + n as f32 * (sz + gap) + 4.0 * sc;
@@ -1990,7 +1990,7 @@ impl App {
             },
             Screen::Settings => vec![(Btn::Confirm, s.change), (Btn::Back, s.back)],
         };
-        // Con teclado/ratón o pantalla táctil, cada acción es un botón que se puede pulsar.
+        // With keyboard/mouse or touch screen, each action is a button that can be pressed.
         let pressable = self.input == InputKind::Keyboard;
         let pad = 14.0 * sc;
         for (btn, label) in items {
@@ -2047,7 +2047,7 @@ impl App {
         if out >= 1.0 {
             return;
         }
-        // Caída meciéndose.
+        // Swaying fall.
         let pf = clamp01(t / 1.15);
         let fall = ease_out(pf);
         let sway = (1.0 - pf).powf(1.3);
@@ -2056,7 +2056,7 @@ impl App {
         let fy = cy - 300.0 * sc * (1.0 - fall) - 40.0 * sc * out;
         let a = clamp01(pf * 3.0) * (1.0 - out);
         let size = 240.0 * sc;
-        // Brillo y onda al posarse (el "latido").
+        // Glow and ripple when it lands (the "heartbeat").
         let glow = (PI * clamp01((t - 0.95) / 0.9)).sin() * 0.55 * (1.0 - out);
         let gs = size * 1.6;
         blit(
@@ -2094,7 +2094,7 @@ impl App {
             a,
             acc,
         );
-        // Nombre.
+        // Name.
         let pw = ease_out((t - 1.05) / 0.45);
         let name = "LiteLauncher";
         let (tw, _) = self.text_size(name, 46.0 * sc, true);
@@ -2112,7 +2112,7 @@ impl App {
     }
 }
 
-/// Nombre a mostrar de la plataforma en los títulos de fila.
+/// Platform name shown in row titles.
 fn platform_label(p: &str) -> &str {
     match p {
         "Epic" => "Epic Games",
@@ -2125,7 +2125,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn disposicion_cabe_en_pantallas_comunes() {
+    fn layout_fits_common_screens() {
         for (w, h) in [
             (1920.0, 1080.0),
             (1920.0, 1200.0),
@@ -2134,14 +2134,17 @@ mod tests {
         ] {
             let l = Lay::new(w, h, true);
             let right = l.side.0 + l.side.1;
-            assert!(right <= w - l.m + 1.0, "{w}x{h}: se sale ({right})");
+            assert!(right <= w - l.m + 1.0, "{w}x{h}: overflows ({right})");
             assert!(l.feat.2 > l.side.1);
-            assert!(l.cover_y(0) + l.ch < h, "{w}x{h}: la primera fila no cabe");
+            assert!(
+                l.cover_y(0) + l.ch < h,
+                "{w}x{h}: the first row does not fit"
+            );
         }
     }
 
     #[test]
-    fn acercamiento_converge() {
+    fn approach_converges() {
         let mut v = 0.0;
         let mut frames = 0;
         while approach(&mut v, 100.0, 1.0 / 60.0) {
