@@ -73,9 +73,44 @@ pub fn scan_all() -> Vec<Game> {
     all
 }
 
+/// En Windows, un juego de Steam se lanza con `steam.exe -silent -applaunch <id>`: si Steam no
+/// estaba abierto arranca solo en la bandeja, sin ventana ni Big Picture. `None` si no aplica.
+#[cfg(windows)]
+fn steam_silent(uri: &str) -> Option<bool> {
+    let id = steam_appid(uri)?;
+    let root = crate::platform::steam_roots().into_iter().next()?;
+    let exe = root.join("steam.exe");
+    if !exe.is_file() {
+        return None;
+    }
+    let args = [
+        "-silent".to_string(),
+        "-applaunch".to_string(),
+        id.to_string(),
+    ];
+    Some(crate::platform::run_program(
+        &exe.to_string_lossy(),
+        &args,
+        Some(&root),
+    ))
+}
+
+#[cfg(not(windows))]
+fn steam_silent(_uri: &str) -> Option<bool> {
+    None
+}
+
+/// `steam://rungameid/620` → `620` (solo appids numéricos de Steam).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn steam_appid(uri: &str) -> Option<&str> {
+    let id = uri.strip_prefix("steam://rungameid/")?;
+    // Los accesos "no Steam" usan ids de 64 bits, que -applaunch no acepta.
+    id.parse::<u32>().ok().map(|_| id)
+}
+
 pub fn launch(game: &Game) -> bool {
     let ok = match &game.launch {
-        Launch::Uri(u) => crate::platform::open_uri(u),
+        Launch::Uri(u) => steam_silent(u).unwrap_or_else(|| crate::platform::open_uri(u)),
         Launch::Exec {
             program,
             args,
@@ -86,4 +121,18 @@ pub fn launch(game: &Game) -> bool {
         crate::state::record_played(&game.id);
     }
     ok
+}
+
+#[cfg(test)]
+mod launch_tests {
+    #[test]
+    fn appid_de_steam() {
+        assert_eq!(super::steam_appid("steam://rungameid/620"), Some("620"));
+        assert_eq!(super::steam_appid("steam://rungameid/"), None);
+        assert_eq!(
+            super::steam_appid("steam://rungameid/12345678901234567890x"),
+            None
+        );
+        assert_eq!(super::steam_appid("com.epicgames.launcher://apps/x"), None);
+    }
 }

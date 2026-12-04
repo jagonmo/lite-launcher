@@ -45,6 +45,12 @@ En Linux usa el SDL2 del sistema (`libsdl2-2.0-0` en Debian/Ubuntu; SteamOS ya l
 | Menú / Start (＋ en Nintendo) | Esc en Inicio · engrane ⚙ | Abrir o cerrar Ajustes |
 | —                   | pasar el ratón         | Ilumina la tarjeta u opción como si la eligieras con flechas |
 
+## Steam sin ventana
+
+En Windows los juegos de Steam se abren con `steam.exe -silent -applaunch <id>`: si Steam no
+estaba abierto, arranca solo en la bandeja del sistema, sin ventana ni Big Picture. Steam
+tiene que seguir corriendo mientras juegas (la mayoría de los juegos lo exigen).
+
 ## Tiendas
 
 Junto al título hay íconos pequeños de las tiendas instaladas (Steam, Epic Games y la app de
