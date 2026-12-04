@@ -14,7 +14,7 @@ use crate::input::InputKind;
 use crate::library::{self, Game};
 use crate::settings::Settings;
 use crate::sound;
-use crate::status::{self, Battery, Net};
+use crate::status::{self, Battery, Link, Net};
 use crate::stores::{self, Store};
 use crate::text;
 use crate::wallpaper::{self, Wall};
@@ -316,6 +316,9 @@ pub struct Icons {
     ring: Tex,
     wifi: [Tex; 4],
     wifi_off: Tex,
+    wifi_none: Tex,
+    ethernet: Tex,
+    airplane: Tex,
     bt_on: Tex,
     bt_off: Tex,
     ps_cross: Tex,
@@ -427,6 +430,9 @@ impl App {
                 up(include_bytes!("../assets/wifi3.png")),
             ],
             wifi_off: up(include_bytes!("../assets/wifi_off.png")),
+            wifi_none: up(include_bytes!("../assets/wifi_none.png")),
+            ethernet: up(include_bytes!("../assets/ethernet.png")),
+            airplane: up(include_bytes!("../assets/airplane.png")),
             bt_on: up(include_bytes!("../assets/bt_on.png")),
             bt_off: up(include_bytes!("../assets/bt_off.png")),
             ps_cross: up(include_bytes!("../assets/ps_cross.png")),
@@ -696,6 +702,13 @@ impl App {
                 }
             }
         });
+    }
+
+    /// Fixes the network/Bluetooth state shown (for test screenshots); real updates are ignored.
+    pub fn force_net(&mut self, n: Net) {
+        self.net = n;
+        self.net_rx = std::sync::mpsc::channel().1;
+        self.dirty = true;
     }
 
     /// Marks a store as running (for test screenshots).
@@ -1928,15 +1941,25 @@ impl App {
             );
         }
         let ic = 34.0 * sc;
-        if let Some(bars) = self.net.wifi {
+        // Network: cable, Wi-Fi bars, Wi-Fi without a network, Wi-Fi off or airplane mode.
+        let net_icon = match self.net.link {
+            Link::Ethernet => Some(&mut self.icons.ethernet),
+            Link::Wifi(bars) => Some(&mut self.icons.wifi[bars.min(3) as usize]),
+            Link::WifiDisconnected => Some(&mut self.icons.wifi_none),
+            Link::WifiOff => Some(&mut self.icons.wifi_off),
+            Link::Airplane => Some(&mut self.icons.airplane),
+            Link::Unknown => None, // no network adapter: no icon
+        };
+        if let Some(t) = net_icon {
             x -= ic + 18.0 * sc;
-            let t = &mut self.icons.wifi[bars.min(3) as usize];
             blit(&mut self.canvas, t, x, cy - ic / 2.0, ic, ic, p, WHITE);
-        } else if self.net.bt.is_some() {
-            // nothing: with no wireless adapter the icon is not shown
         }
-        let _ = &self.icons.wifi_off; // reserved for "Wi-Fi off" when it can be told apart
-        if let Some(on) = self.net.bt {
+        // In airplane mode Bluetooth is part of the airplane icon unless it was turned back on.
+        let bt = match (self.net.link, self.net.bt) {
+            (Link::Airplane, Some(false)) => None,
+            (_, bt) => bt,
+        };
+        if let Some(on) = bt {
             x -= ic + 10.0 * sc;
             let t = if on {
                 &mut self.icons.bt_on

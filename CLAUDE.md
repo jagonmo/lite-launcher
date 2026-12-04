@@ -29,7 +29,7 @@ cargo run --release -- --demo --size 1920x1080 --screenshot out.bmp --at 10 --fo
 ```
 
 Other screenshot flags: `--no-boot`, `--status`, `--settings <sec>[:<item>]`,
-`--store-running N`, `--hover x:y`, `--focus feature|side:N|row:R:C|store:N`.
+`--store-running N`, `--hover x:y`, `--net ethernet|wifi:N|wifi-none|wifi-off|airplane` (+ `--bt on|off`), `--focus feature|side:N|row:R:C|store:N`.
 Env vars: `LITELAUNCHER_TRACE=1` (why each frame redraws), `LITELAUNCHER_LANG=en-US|es-MX`,
 `LITELAUNCHER_CONFIG=<games.json>` (isolates config — use a temp path when testing so you
 don't touch the user's real `games.json`/`settings.json`/`state.json`),

@@ -160,10 +160,21 @@ from the image's dominant hue (`accent_from`).
 
 ## Status bar (`status.rs`)
 
-Clock (`chrono`, 24 h / 12 h), battery (SDL), Wi-Fi (`netsh wlan show interfaces` on Windows,
-`/proc/net/wireless` on Linux) and Bluetooth (`BluetoothFindFirstRadio` on Windows,
-`/sys/class/rfkill` on Linux). Wi-Fi and Bluetooth are queried every 10 s on a thread
-(`spawn_monitor`) that only reports changes.
+Clock (`chrono`, 24 h / 12 h), battery (SDL), network and Bluetooth. The network is a `Link`:
+`Ethernet`, `Wifi(bars)`, `WifiDisconnected`, `WifiOff`, `Airplane` or `Unknown` (no icon). A
+cable wins over everything, then airplane mode, then the Wi-Fi state (`link_state`).
+
+- Windows: Wi-Fi through the native WLAN API (`WlanEnumInterfaces` + radio state + signal
+  quality; no `netsh`, language independent), wired adapters through `GetAdaptersAddresses`
+  (Ethernet type, up, with a gateway, virtual adapters skipped by name), airplane mode from
+  `HKLM\SYSTEM\CurrentControlSet\Control\RadioManagement\SystemRadioState`, Bluetooth with
+  `BluetoothFindFirstRadio`.
+- Linux: `/sys/class/net` (physical wired vs wireless interfaces, `operstate`),
+  `/sys/class/rfkill` (Wi-Fi off; every radio blocked = airplane mode), `/proc/net/wireless`
+  for the signal.
+
+Network and Bluetooth are queried every 10 s on a thread (`spawn_monitor`) that only reports
+changes.
 
 ## Text (`text.rs`) and languages (`i18n.rs`)
 

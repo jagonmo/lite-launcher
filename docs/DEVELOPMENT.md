@@ -93,6 +93,7 @@ cargo run --release -- --demo --screenshot boot.bmp --at 1.2
 | `--status` | Shows a sample status message |
 | `--store-running N` | Shows store N as running |
 | `--hover x:y` | Simulates the mouse pointer at that position |
+| `--net ethernet\|wifi:N\|wifi-none\|wifi-off\|airplane` | Fixed network icon (with `--bt on\|off`) |
 | `--size WxH` | Window size (also implies windowed mode) |
 
 `*.bmp` files are in `.gitignore`. Check at least 1920×1080 and 1280×800 (ROG Ally / Steam Deck).
