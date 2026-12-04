@@ -33,6 +33,8 @@ pub struct Browser {
     sel: usize,
     top: usize,
     opened: Instant,
+    /// Listing in progress on a thread (slow drives must not freeze the UI).
+    loading: Option<std::sync::mpsc::Receiver<(Option<PathBuf>, Vec<Entry>)>>,
 }
 
 /// Whether a file can be added as a game or app.
@@ -158,12 +160,14 @@ impl App {
     pub(super) fn open_browser(&mut self) {
         self.browser = Some(Browser {
             dir: None,
-            entries: places(),
+            entries: Vec::new(),
             sel: 0,
             top: 0,
             opened: Instant::now(),
+            loading: None,
         });
         self.screen = Screen::Browser;
+        self.browse_to(None);
         self.dirty = true;
     }
 
@@ -179,18 +183,44 @@ impl App {
         let Some(b) = self.browser.as_mut() else {
             return;
         };
-        let from = b.dir.clone();
-        b.entries = match &dir {
-            Some(d) => list_dir(d),
-            None => places(),
+        let (tx, rx) = std::sync::mpsc::channel();
+        b.loading = Some(rx);
+        let wake = self.wake.clone();
+        std::thread::spawn(move || {
+            let entries = match &dir {
+                Some(d) => list_dir(d),
+                None => places(),
+            };
+            if tx.send((dir, entries)).is_ok() {
+                if let Some(w) = &wake {
+                    w();
+                }
+            }
+        });
+    }
+
+    /// Applies a finished folder listing.
+    pub(super) fn poll_browser(&mut self) {
+        let Some(b) = self.browser.as_mut() else {
+            return;
         };
+        let Some(Ok((dir, entries))) = b.loading.as_ref().map(|rx| rx.try_recv()) else {
+            return;
+        };
+        let from = b.dir.clone();
+        b.entries = entries;
         // Going up: keep the folder we came from selected.
         b.sel = from
             .and_then(|f| b.entries.iter().position(|e| e.path == f))
             .unwrap_or(0);
         b.top = 0;
         b.dir = dir;
+        b.loading = None;
         self.dirty = true;
+    }
+
+    pub(super) fn browser_loading(&self) -> bool {
+        self.browser.as_ref().is_some_and(|b| b.loading.is_some())
     }
 
     pub(super) fn browser_step(&mut self, d: Dir) {
@@ -211,6 +241,9 @@ impl App {
     }
 
     pub(super) fn browser_confirm(&mut self) {
+        if self.browser_loading() {
+            return;
+        }
         let Some(b) = self.browser.as_ref() else {
             return;
         };
@@ -267,7 +300,7 @@ impl App {
             Ok(name) => {
                 self.browser = None;
                 self.screen = Screen::Home;
-                self.rescan();
+                self.rescan_now();
                 // Focus the new entry.
                 if let Some(f) = self
                     .games

@@ -58,8 +58,8 @@ At rest nothing should be printed.
 | Start / Back | `toggle_settings()` |
 | Mouse motion | `hover()` |
 | File dropped on the window | `library::custom::add` → `games.json` |
-| `FocusGained` | `rescan()` + refresh stores |
-| `FocusLost` | `focused = false`, releases held directions |
+| `FocusGained` | `focus_regained()` (reload if memory was released, maybe close Steam), `rescan()` on a thread, refresh stores |
+| `FocusLost` | `focus_lost()`: after 8 s without focus, `release_memory()` drops the texture caches; releases held directions |
 
 Each event calls `used()` with the device that produced it (`input::InputKind`); that switches
 the on-screen button glyphs and shows or hides the cursor. The controller type is detected with

@@ -284,6 +284,9 @@ impl Lay {
 /// Row keys that are not platforms (their titles come from the UI strings).
 const ROW_MORE_FAVORITES: &str = "\u{1}more-favorites";
 const ROW_RECENT: &str = "\u{1}recent";
+/// Time without focus before the caches are dropped: short visits elsewhere (the Xbox button's
+/// Game Bar, a notification, a store) don't make every cover reload.
+const RELEASE_DELAY: Duration = Duration::from_secs(8);
 /// Favorites shown in the top area: one large plus a 2×2 grid.
 const HERO_FAVORITES: usize = 5;
 
@@ -387,6 +390,14 @@ pub struct App {
     favs: Vec<usize>,
     menu: Option<GameMenu>,
     browser: Option<file_browser::Browser>,
+    /// Library scan running on a thread, and its result while it can't be applied yet.
+    scan_ch: (Sender<Vec<Game>>, Receiver<Vec<Game>>),
+    scanning: bool,
+    rescan_again: bool,
+    pending_games: Option<Vec<Game>>,
+    /// When the window lost focus (memory is released `RELEASE_DELAY` later), and whether it was.
+    unfocused_at: Option<Instant>,
+    released: bool,
     /// Arrange mode: the favorites order before it started (to cancel).
     arranging: Option<Vec<String>>,
     rows: Vec<(String, Vec<usize>)>,
@@ -504,6 +515,12 @@ impl App {
             favs: Vec::new(),
             menu: None,
             browser: None,
+            scan_ch: std::sync::mpsc::channel(),
+            scanning: false,
+            rescan_again: false,
+            pending_games: None,
+            unfocused_at: None,
+            released: false,
             arranging: None,
             rows: Vec::new(),
             focus: None,
@@ -692,9 +709,16 @@ impl App {
 
     /// When the next frame of the animated wallpaper is due (so the loop wakes up on time).
     pub fn next_wake(&self) -> Option<Instant> {
+        // Unfocused: only the pending memory release matters.
+        if !self.focused {
+            return self
+                .unfocused_at
+                .filter(|_| !self.released)
+                .map(|t| t + RELEASE_DELAY);
+        }
         let w = self.wall.as_ref()?;
         w.frames.as_ref()?;
-        self.focused.then_some(w.next)
+        Some(w.next)
     }
 
     /// Advances to the next frame of the animated wallpaper if it is due.
@@ -884,7 +908,28 @@ impl App {
         }
     }
 
+    /// Rescans the libraries on a thread; the result is applied in `poll_background`.
     pub fn rescan(&mut self) {
+        if self.scanning {
+            self.rescan_again = true;
+            return;
+        }
+        self.scanning = true;
+        let tx = self.scan_ch.0.clone();
+        let wake = self.wake.clone();
+        std::thread::spawn(move || {
+            let games = library::scan_all();
+            if tx.send(games).is_ok() {
+                if let Some(w) = &wake {
+                    w();
+                }
+            }
+        });
+    }
+
+    /// Rescans right away (startup, and after adding or removing an entry, where the result is
+    /// needed at once).
+    pub fn rescan_now(&mut self) {
         let games = library::scan_all();
         self.set_games(games);
     }
@@ -1300,7 +1345,14 @@ impl App {
 
     /// A game (or another app) took the foreground: drop every cached texture and give the
     /// memory back to the system, so the game gets it. Everything is rebuilt on return.
-    pub fn release_memory(&mut self) {
+    /// The window lost focus: memory is released if it stays unfocused for `RELEASE_DELAY`.
+    pub fn focus_lost(&mut self) {
+        self.focused = false;
+        self.unfocused_at = Some(Instant::now());
+    }
+
+    fn release_memory(&mut self) {
+        self.released = true;
         self.arts.clear();
         self.texts.clear();
         self.shapes.clear();
@@ -1314,7 +1366,11 @@ impl App {
     /// Back in the foreground: reload what `release_memory` dropped and, if LiteLauncher started
     /// Steam for a game that has ended, close Steam.
     pub fn focus_regained(&mut self) {
-        self.load_wallpaper();
+        self.focused = true;
+        self.unfocused_at = None;
+        if std::mem::take(&mut self.released) {
+            self.load_wallpaper();
+        }
         self.dirty = true;
         self.maybe_close_steam();
     }
@@ -1347,6 +1403,28 @@ impl App {
 
     /// Collects what the threads finished loading and the network state.
     pub fn poll_background(&mut self) {
+        if !self.focused
+            && !self.released
+            && self
+                .unfocused_at
+                .is_some_and(|t| t.elapsed() >= RELEASE_DELAY)
+        {
+            self.release_memory();
+        }
+        while let Ok(games) = self.scan_ch.1.try_recv() {
+            self.scanning = false;
+            self.pending_games = Some(games);
+            if std::mem::take(&mut self.rescan_again) {
+                self.rescan();
+            }
+        }
+        // Apply a finished scan, but not under an open menu or while arranging favorites.
+        if self.menu.is_none() && self.arranging.is_none() {
+            if let Some(games) = self.pending_games.take() {
+                self.set_games(games);
+            }
+        }
+        self.poll_browser();
         self.advance_wallpaper();
         while let Ok(game_over) = self.steam_close_ch.1.try_recv() {
             if game_over && self.steam_launched {
@@ -1387,6 +1465,8 @@ impl App {
 
     pub fn pending_loads(&self) -> usize {
         self.pending.len()
+            + usize::from(self.scanning || self.pending_games.is_some())
+            + usize::from(self.browser_loading())
     }
 
     pub fn wait_one_load(&mut self, timeout: std::time::Duration) {
