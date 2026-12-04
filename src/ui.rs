@@ -280,8 +280,8 @@ impl Lay {
 // ------------------------------------------------------------------ app
 
 /// Botones que aparecen en pantalla (el glifo depende del dispositivo).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Btn {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Btn {
     Confirm,
     Refresh,
     Back,
@@ -306,6 +306,8 @@ pub enum Hit {
     Item(usize),
     Swatch(usize),
     Hue,
+    /// Botón de la barra inferior (con ratón o pantalla táctil se puede pulsar).
+    Foot(Btn),
 }
 
 pub struct Icons {
@@ -563,7 +565,7 @@ impl App {
             return;
         }
         let max = self.canvas.output_size().unwrap_or((1920, 1080));
-        let Some(w) = wallpaper::load(&wallpaper::dir().join(&name), max) else {
+        let Some(w) = wallpaper::load(&name, max) else {
             self.set_status(i18n::fill(self.s.failed, &name));
             return;
         };
@@ -948,6 +950,7 @@ impl App {
         };
         match (self.screen, hit) {
             (_, Hit::Gear) => self.toggle_settings(),
+            (_, Hit::Foot(b)) => self.press(b),
             (Screen::Home, Hit::Card(f)) => {
                 if self.focus == Some(f) {
                     self.launch_focused();
@@ -1000,6 +1003,19 @@ impl App {
         } else {
             self.focus
         }
+    }
+
+    /// Acción de un botón de la barra inferior pulsado con el ratón o el dedo.
+    fn press(&mut self, b: Btn) {
+        self.mouse_away = false;
+        match b {
+            Btn::Confirm => self.confirm(),
+            Btn::Refresh => self.rescan(),
+            Btn::Back => self.back(false),
+            Btn::Menu => self.toggle_settings(),
+            Btn::Close => self.secondary(),
+        }
+        self.dirty = true;
     }
 
     /// Botón A / Enter.
@@ -1974,14 +1990,38 @@ impl App {
             },
             Screen::Settings => vec![(Btn::Confirm, s.change), (Btn::Back, s.back)],
         };
+        // Con teclado/ratón o pantalla táctil, cada acción es un botón que se puede pulsar.
+        let pressable = self.input == InputKind::Keyboard;
+        let pad = 14.0 * sc;
         for (btn, label) in items {
             let (tw, th) = self.text_size(label, 26.0 * sc, false);
-            x -= tw;
-            self.draw_text(label, 26.0 * sc, false, None, x, y + (d - th) / 2.0, DIM, p);
             let gw = self.glyph_width(btn, d);
+            let bw = gw + 12.0 * sc + tw;
+            if pressable {
+                x -= pad;
+                let (rx, ry, rw, rh) = (x - bw - pad, y - 8.0 * sc, bw + 2.0 * pad, d + 16.0 * sc);
+                let hov = self.hover == Some(Hit::Foot(btn));
+                let pk = self.shape(format!("pill:{rw:.0}x{rh:.0}"), || {
+                    gfx::round_rect(rw as u32, rh as u32, rh / 2.0)
+                });
+                let (col, a) = if hov {
+                    (self.settings.accent, 0.9)
+                } else {
+                    ((44, 50, 68), 0.75)
+                };
+                self.draw_shape(&pk, rx, ry, rw, rh, p * a, col);
+                self.hits.push((Hit::Foot(btn), (rx, ry, rw, rh)));
+            }
+            let lc = if pressable { WHITE } else { DIM };
+            x -= tw;
+            self.draw_text(label, 26.0 * sc, false, None, x, y + (d - th) / 2.0, lc, p);
             x -= gw + 12.0 * sc;
             self.glyph(btn, x, y, d, p, false);
-            x -= 34.0 * sc;
+            x -= if pressable {
+                pad + 14.0 * sc
+            } else {
+                34.0 * sc
+            };
         }
         if !self.status.is_empty() {
             let msg = self.status.clone();

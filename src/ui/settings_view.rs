@@ -460,7 +460,8 @@ impl App {
                     let mut label = if cur.is_empty() {
                         s.wall_none.to_string()
                     } else {
-                        cur.clone()
+                        let es = i18n::resolve(self.settings.language) == i18n::Lang::Es;
+                        wallpaper::display_name(cur, es)
                     };
                     if self.wall.as_ref().is_some_and(|w| w.frames.is_some()) {
                         label = format!("{label} · {}", s.animated);
@@ -496,7 +497,7 @@ impl App {
                         WHITE,
                         p,
                     );
-                    let n = self.walls.len();
+                    let n = wallpaper::own_count(&self.walls);
                     let hint = format!("{} ({n})", s.wall_hint);
                     self.draw_text(&hint, 22.0 * sc, false, None, lx, y + 64.0 * sc, DIM, p);
                     let path = wallpaper::dir().display().to_string();

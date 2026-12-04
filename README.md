@@ -44,10 +44,12 @@ En Linux usa el SDL2 del sistema (`libsdl2-2.0-0` en Debian/Ubuntu; SteamOS ya l
 | X (□ en PlayStation, Y en Nintendo) | tecla X / clic derecho | Cerrar la tienda seleccionada |
 | Menú / Start (＋ en Nintendo) | Esc en Inicio · engrane ⚙ | Abrir o cerrar Ajustes |
 | —                   | pasar el ratón         | Ilumina la tarjeta u opción como si la eligieras con flechas |
+| —                   | clic / toque en la barra inferior | Los botones de abajo (Jugar, Ajustes…) se pueden pulsar |
 
 ## Fondos de pantalla
 
-Copia imágenes a la carpeta `wallpapers` (junto a `settings.json`; Ajustes → Fondo de pantalla →
+Incluye cuatro fondos originales: Aurora (animado), Nebulosa, Dunas y Ondas. Además puedes
+copiar imágenes a la carpeta `wallpapers` (junto a `settings.json`; Ajustes → Fondo de pantalla →
 "Abrir carpeta de fondos" la abre) y elígelas en Ajustes con izquierda/derecha.
 
 - Fijos: PNG, JPG, BMP y WebP. Se reducen al tamaño de la pantalla para no gastar memoria.
@@ -230,10 +232,17 @@ Por probar en un Steam Deck (avísanos cómo te va abriendo un issue):
 
 ## Estructura
 
+Más detalle en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) (cómo funciona) y
+[docs/DESARROLLO.md](docs/DESARROLLO.md) (pruebas, capturas, CI y versiones).
+
 ```
 src/
   main.rs          ventana, eventos, control/teclado/ratón y opciones de línea de comandos
   ui.rs            inicio estilo C, barra de estado, navegación y animación de arranque
+  ui/
+    settings_view.rs  pantalla de Ajustes
+  stores.rs        accesos a tiendas (abrir, cerrar, saber si están abiertas, íconos)
+  wallpaper.rs     fondos de pantalla fijos y animados, acento según el fondo
   art.rs           carga de portadas/arte en hilos aparte
   gfx.rs           esquinas redondeadas, sombras, recortes (en CPU, una vez)
   input.rs         detectar Xbox / PlayStation / Nintendo / teclado
@@ -254,5 +263,5 @@ src/
 
 ## Próximos pasos
 
-Favoritos organizables (menú X y modo organizar), fondos de pantalla propios (estáticos y
-animados) con acento sincronizado, pantallas de Ajustes e idiomas en archivos `lang/*.json`.
+Favoritos organizables (menú X y modo organizar), Epic en Linux vía Heroic e idiomas en
+archivos `lang/*.json`.
