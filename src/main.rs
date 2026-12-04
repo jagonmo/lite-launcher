@@ -13,6 +13,13 @@ mod settings;
 mod sound;
 mod state;
 mod status;
+
+/// Version shown in Settings → About: the Release tag when CI builds one (`v0.9.0`), otherwise
+/// the version in Cargo.toml.
+pub const VERSION: &str = match option_env!("LITELAUNCHER_VERSION") {
+    Some(v) if !v.is_empty() => v,
+    _ => env!("CARGO_PKG_VERSION"),
+};
 mod stores;
 mod text;
 mod ui;
@@ -111,7 +118,7 @@ fn update_stick(app: &mut App, inp: &mut Input) {
 fn add_custom(app: &mut App, path: &str) {
     match library::custom::add(&platform::config_file(), path, None) {
         Ok(name) => {
-            app.rescan();
+            app.rescan_now();
             app.set_status(i18n::fill(app.s.added, &name));
         }
         Err(e) => app.set_status(format!("{} ({e})", i18n::fill(app.s.add_failed, path))),
@@ -155,14 +162,12 @@ fn handle(
         Event::Window { win_event, .. } => match win_event {
             WindowEvent::FocusGained => {
                 // Back from a game (or just started): refresh in case something changed.
-                app.focused = true;
                 app.focus_regained();
                 app.rescan();
                 app.refresh_stores(&[0, 3000]);
             }
             WindowEvent::FocusLost => {
-                app.focused = false;
-                app.release_memory();
+                app.focus_lost();
                 inp.held = None;
                 inp.stick = None;
             }
@@ -555,8 +560,10 @@ fn main() {
     app.load_wallpaper();
     if has("--demo") {
         app.set_games(demo_games());
+    } else if has("--screenshot") {
+        app.rescan_now(); // screenshots navigate right away
     } else {
-        app.rescan();
+        app.rescan(); // the scan runs while the boot animation plays
     }
 
     // --screenshot <file.bmp> [--at <sec>] [--focus feature|side:N|row:R:C]: one frame and exit.

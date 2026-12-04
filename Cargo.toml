@@ -1,6 +1,6 @@
 [package]
 name = "litelauncher"
-version = "0.1.0"
+version = "0.9.0"
 edition = "2021"
 description = "Lightweight full-screen launcher for playing with a controller (Steam, Epic)"
 rust-version = "1.75"

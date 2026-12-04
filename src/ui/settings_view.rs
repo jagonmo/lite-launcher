@@ -752,7 +752,7 @@ impl App {
             WHITE,
             p,
         );
-        let ver = format!("{} {}", s.version, env!("CARGO_PKG_VERSION"));
+        let ver = format!("{} {}", s.version, crate::VERSION);
         self.draw_text(&ver, 26.0 * sc, false, None, tx, y + 74.0 * sc, DIM, p);
         y += fs + 40.0 * sc;
         let (_, th) = self.draw_text(s.about_text, 28.0 * sc, false, Some(w), x, y, SOFT, p);

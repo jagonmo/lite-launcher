@@ -93,9 +93,10 @@ running while you play (most games require it).
 
 ## Memory while playing
 
-When a game takes the foreground, LiteLauncher drops its cached covers, text and wallpaper and
-asks Windows to take that memory back, so the game gets it. Everything is reloaded when you
-return.
+When a game stays in the foreground for 8 seconds, LiteLauncher drops its cached covers, text
+and wallpaper and asks Windows to take that memory back, so the game gets it. Short visits
+elsewhere (the Xbox button's Game Bar, a notification) don't trigger it, so covers don't reload
+every time. Everything is reloaded when you return; the library is rescanned in the background.
 
 ## Stores
 

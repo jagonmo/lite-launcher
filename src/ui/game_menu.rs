@@ -226,7 +226,7 @@ impl App {
         };
         match library::custom::remove(&crate::platform::config_file(), path) {
             Ok(true) => {
-                self.rescan();
+                self.rescan_now();
                 self.set_status(i18n::fill(self.s.removed, &g.name));
             }
             Ok(false) => {}

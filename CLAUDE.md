@@ -18,8 +18,8 @@ cargo run --release -- --windowed          # 1280×720 window instead of full sc
 cargo run --release -- --demo --windowed   # fake library, no Steam/Epic needed
 cargo run --release -- --list              # print detected games and exit (no window)
 cargo test --release                       # what CI runs (then `cargo build --release`)
-cargo fmt --check                          # code is rustfmt-formatted; CI doesn't check it
-cargo clippy --release                     # optional; CI doesn't run clippy
+cargo fmt --check                          # CI checks it (Linux)
+cargo clippy --release --all-targets -- -D warnings   # CI checks it on Windows and Linux
 ```
 
 Headless visual check (renders one frame to a BMP and exits; `*.bmp` is gitignored):
@@ -87,9 +87,10 @@ assets/                PNG icons, icon.ico, heartbeat.wav, wallpapers/ — embed
   `anim_reason`) only while it actually moves; anything with a deadline goes through
   `App::next_wake`. Verify with `LITELAUNCHER_TRACE=1`: at rest there must be no output.
 - **Background game = do nothing.** While unfocused (`app.focused == false`) no rendering and
-  no input handling; animated wallpapers pause. `FocusGained` triggers `rescan()` and store refresh.
+  no input handling; animated wallpapers pause; after `RELEASE_DELAY` (8 s) the texture caches
+  are dropped (`release_memory`) and reloaded on return. `FocusGained` triggers `rescan()` and store refresh.
 - **Never block the main thread.** Disk-heavy or slow work (image decoding, process listing,
-  network status) runs on threads and reports back over `mpsc` + a `Wake` SDL user event
+  network status, library scans via `App::rescan`, folder listings in the file browser) runs on threads and reports back over `mpsc` + a `Wake` SDL user event
   (see `waker` in `main.rs`, `art::Loader`, `status::spawn_monitor`, `App::refresh_stores`).
 - **Texture lifetime.** `App` fields are ordered so all `Tex` caches drop before `canvas`
   (`unsafe_textures` feature). Add new texture holders *above* `tc`/`canvas`.

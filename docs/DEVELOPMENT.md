@@ -64,11 +64,11 @@ cargo test --release     # the same thing CI runs on Windows and Linux
 - To see SteamOS Game Mode behavior without a Deck:
   `LITELAUNCHER_GAMEMODE=1 cargo run --release -- --windowed` (no store icons).
 
-Before pushing a change it is also worth running:
+Before pushing a change, run what CI checks:
 
 ```bash
-cargo fmt
-cargo clippy --release
+cargo fmt --check
+cargo clippy --release --all-targets -- -D warnings
 ```
 
 ## Checking visual changes without a screen
@@ -124,8 +124,13 @@ time, it must go through `App::next_wake`.
    (`LiteLauncher-linux-x64.tar.gz`) artifacts.
 3. On a `v*` tag it also publishes a Release with those files and generated notes.
 
-To publish a version: bump `version` in `Cargo.toml` (shown in Settings → About), merge to
-`main` and then create the tag (from the GitHub web UI when drafting a release, or):
+To publish a version, create a `v*` tag on `main` (from the GitHub web UI when drafting a release,
+or with the commands below). When CI builds a tag it passes it as `LITELAUNCHER_VERSION`, so
+Settings → About shows exactly the Release's tag; other builds show `version` from `Cargo.toml`,
+which should be bumped now and then to stay close.
+
+CI also runs `cargo fmt --check` (Linux) and `cargo clippy --all-targets -- -D warnings` (both
+OSes), so run them locally before pushing.
 
 ```bash
 git tag v0.2.0
