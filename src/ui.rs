@@ -29,6 +29,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod game_menu;
 mod settings_view;
 
 pub type Rgb = (u8, u8, u8);
@@ -279,6 +280,27 @@ impl Lay {
 
 // ------------------------------------------------------------------ app
 
+/// Row keys that are not platforms (their titles come from the UI strings).
+const ROW_MORE_FAVORITES: &str = "\u{1}more-favorites";
+const ROW_RECENT: &str = "\u{1}recent";
+/// Favorites shown in the top area: one large plus a 2×2 grid.
+const HERO_FAVORITES: usize = 5;
+
+/// The per-game menu (X button): Play, add/remove favorite, arrange favorites.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MenuItem {
+    Play,
+    Favorite,
+    Arrange,
+}
+
+pub struct GameMenu {
+    /// Index into `App::games`.
+    game: usize,
+    sel: usize,
+    opened: Instant,
+}
+
 /// On-screen buttons (the glyph depends on the device).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Btn {
@@ -306,6 +328,8 @@ pub enum Hit {
     Item(usize),
     Swatch(usize),
     Hue,
+    /// Option in the per-game menu.
+    MenuItem(usize),
     /// Bottom bar button (can be pressed with the mouse or touch screen).
     Foot(Btn),
 }
@@ -350,6 +374,13 @@ pub struct App {
 
     pub games: Vec<Game>,
     recents: Vec<usize>,
+    /// Columns of the cards to the right of the large one: 1 (recents) or 2 (favorites grid).
+    side_cols: usize,
+    /// Indices of the favorite games present in the library, in the user's order.
+    favs: Vec<usize>,
+    menu: Option<GameMenu>,
+    /// Arrange mode: the favorites order before it started (to cancel).
+    arranging: Option<Vec<String>>,
     rows: Vec<(String, Vec<usize>)>,
     pub focus: Option<Focus>,
     row_scroll: Vec<f32>,
@@ -461,6 +492,10 @@ impl App {
             size: (0, 0),
             games: Vec::new(),
             recents: Vec::new(),
+            side_cols: 1,
+            favs: Vec::new(),
+            menu: None,
+            arranging: None,
             rows: Vec::new(),
             focus: None,
             row_scroll: Vec::new(),
@@ -524,15 +559,43 @@ impl App {
             _ => None,
         };
         self.games = games;
-        let mut rec: Vec<usize> = (0..self.games.len())
+        self.menu = None;
+        let mut played: Vec<usize> = (0..self.games.len())
             .filter(|&i| self.games[i].last_played > 0)
             .collect();
-        rec.sort_by_key(|&i| std::cmp::Reverse(self.games[i].last_played));
-        rec.truncate(3);
-        if rec.is_empty() && !self.games.is_empty() {
-            rec.push(0); // no history: feature the first one
+        played.sort_by_key(|&i| std::cmp::Reverse(self.games[i].last_played));
+        self.favs = self
+            .settings
+            .favorites
+            .iter()
+            .filter_map(|id| self.games.iter().position(|g| &g.id == id))
+            .collect();
+        let mut special: Vec<(String, Vec<usize>)> = Vec::new();
+        if self.favs.is_empty() {
+            // Default layout: "Continue playing" + two recents on the right.
+            let mut rec = played.clone();
+            rec.truncate(3);
+            if rec.is_empty() && !self.games.is_empty() {
+                rec.push(0); // no history: feature the first one
+            }
+            self.recents = rec;
+            self.side_cols = 1;
+        } else {
+            // Favorites layout: the first one large, the next four in a 2×2 grid, the rest in a
+            // row; then a row with what was played recently.
+            self.recents = self.favs.iter().take(HERO_FAVORITES).copied().collect();
+            self.side_cols = 2;
+            if self.favs.len() > HERO_FAVORITES {
+                special.push((
+                    ROW_MORE_FAVORITES.to_string(),
+                    self.favs[HERO_FAVORITES..].to_vec(),
+                ));
+            }
+            if !played.is_empty() {
+                played.truncate(15);
+                special.push((ROW_RECENT.to_string(), played));
+            }
         }
-        self.recents = rec;
 
         let order = |p: &str| match p {
             "Steam" => 0,
@@ -547,7 +610,8 @@ impl App {
             }
         }
         rows.sort_by(|a, b| order(&a.0).cmp(&order(&b.0)).then(a.0.cmp(&b.0)));
-        self.rows = rows;
+        special.extend(rows);
+        self.rows = special;
         self.row_scroll.resize(self.rows.len(), 0.0);
         self.row_target.resize(self.rows.len(), 0.0);
 
@@ -704,6 +768,29 @@ impl App {
         });
     }
 
+    /// Opens the menu of the focused game (for test screenshots).
+    pub fn test_open_menu(&mut self) {
+        self.open_menu();
+    }
+
+    /// Starts arrange mode (for test screenshots).
+    pub fn test_arrange(&mut self) {
+        self.start_arrange();
+    }
+
+    /// Moves within arrange mode (for tests): one step in each direction given.
+    pub fn test_arrange_moves(&mut self, dirs: &str) {
+        for c in dirs.chars() {
+            let d = match c {
+                'L' => Dir::Left,
+                'R' => Dir::Right,
+                'U' => Dir::Up,
+                _ => Dir::Down,
+            };
+            self.step(d);
+        }
+    }
+
     /// Fixes the network/Bluetooth state shown (for test screenshots); real updates are ignored.
     pub fn force_net(&mut self, n: Net) {
         self.net = n;
@@ -751,18 +838,40 @@ impl App {
         if self.reveal_focus() {
             return;
         }
-        if let (Screen::Home, Some(Focus::Store(i))) = (self.screen, self.focus) {
-            self.close_store(i);
+        if self.screen != Screen::Home || self.arranging.is_some() {
+            return;
+        }
+        if self.menu.is_some() {
+            self.close_menu();
+            return;
+        }
+        match self.focus {
+            Some(Focus::Store(i)) => self.close_store(i),
+            Some(_) => self.open_menu(),
+            None => {}
         }
     }
 
     /// Right click on a store icon: close it.
     pub fn right_click(&mut self, wx: i32, wy: i32) {
-        if let Some((Hit::Card(Focus::Store(i)), _)) = self.hit_at(wx, wy) {
-            if self.screen == Screen::Home {
+        if self.screen != Screen::Home || self.arranging.is_some() {
+            return;
+        }
+        if self.menu.is_some() {
+            self.close_menu();
+            return;
+        }
+        match self.hit_at(wx, wy) {
+            Some((Hit::Card(Focus::Store(i)), _)) => {
                 self.focus = Some(Focus::Store(i));
                 self.close_store(i);
             }
+            // Right click on a game: its menu.
+            Some((Hit::Card(f), _)) => {
+                self.focus = Some(f);
+                self.open_menu();
+            }
+            _ => {}
         }
     }
 
@@ -833,6 +942,15 @@ impl App {
             .unwrap_or(0)
     }
 
+    /// Card `k` to the right of the large one: (x, y, w, h) before page scroll.
+    fn side_rect(&self, l: &Lay, k: usize) -> (f32, f32, f32, f32) {
+        let cols = self.side_cols.max(1);
+        let (sx, sw, sh) = l.side;
+        let w = ((sw - l.gap * (cols - 1) as f32) / cols as f32).floor();
+        let (col, row) = (k % cols, k / cols);
+        (sx + col as f32 * (w + l.gap), l.side_y(row), w, sh)
+    }
+
     fn home_step(&mut self, d: Dir) {
         let ns = self.visible_stores();
         let Some(f) = self.focus else {
@@ -843,28 +961,50 @@ impl App {
             }
             return;
         };
+        if self.arranging.is_some() {
+            self.arrange_step(f, d);
+            return;
+        }
         let l = self.lay();
+        if let Some(n) = self.nav_target(&l, f, d) {
+            self.focus = Some(n);
+            self.follow_focus(&l);
+            self.dirty = true;
+        }
+    }
+
+    /// Where focus goes from `f` when moving in direction `d` (None = stays).
+    fn nav_target(&self, l: &Lay, f: Focus, d: Dir) -> Option<Focus> {
+        let ns = self.visible_stores();
         let sides = self.sides();
+        let cols = self.side_cols.max(1);
         let nrows = self.rows.len();
         let has_games = !self.games.is_empty();
         let feat_cx = l.feat.0 + l.feat.2 / 2.0;
-        let side_cx = l.side.0 + l.side.1 / 2.0;
-        let next = match (f, d) {
+        let side_cx = |k: usize| {
+            let (x, _, w, _) = self.side_rect(l, k);
+            x + w / 2.0
+        };
+        match (f, d) {
             (Focus::Store(i), Dir::Left) if i > 0 => Some(Focus::Store(i - 1)),
             (Focus::Store(i), Dir::Right) if i + 1 < ns => Some(Focus::Store(i + 1)),
             (Focus::Store(_), Dir::Down) if has_games => Some(Focus::Feature),
             (Focus::Feature, Dir::Up) if ns > 0 => Some(Focus::Store(0)),
-            (Focus::Side(0), Dir::Up) if ns > 0 => Some(Focus::Store(ns - 1)),
+            (Focus::Side(k), Dir::Up) if k < cols && ns > 0 => Some(Focus::Store(ns - 1)),
             (Focus::Feature, Dir::Right) if sides > 0 => Some(Focus::Side(0)),
             (Focus::Feature, Dir::Down) if nrows > 0 => {
-                Some(Focus::Row(0, self.nearest(&l, 0, feat_cx)))
+                Some(Focus::Row(0, self.nearest(l, 0, feat_cx)))
             }
-            (Focus::Side(k), Dir::Down) if k + 1 < sides => Some(Focus::Side(k + 1)),
-            (Focus::Side(_), Dir::Down) if nrows > 0 => {
-                Some(Focus::Row(0, self.nearest(&l, 0, side_cx)))
+            (Focus::Side(k), Dir::Down) if k + cols < sides => Some(Focus::Side(k + cols)),
+            (Focus::Side(k), Dir::Down) if nrows > 0 => {
+                Some(Focus::Row(0, self.nearest(l, 0, side_cx(k))))
             }
-            (Focus::Side(k), Dir::Up) if k > 0 => Some(Focus::Side(k - 1)),
+            (Focus::Side(k), Dir::Up) if k >= cols => Some(Focus::Side(k - cols)),
+            (Focus::Side(k), Dir::Left) if k % cols > 0 => Some(Focus::Side(k - 1)),
             (Focus::Side(_), Dir::Left) => Some(Focus::Feature),
+            (Focus::Side(k), Dir::Right) if k % cols + 1 < cols && k + 1 < sides => {
+                Some(Focus::Side(k + 1))
+            }
             (Focus::Row(r, c), Dir::Left) if c > 0 => Some(Focus::Row(r, c - 1)),
             (Focus::Row(r, c), Dir::Right) if c + 1 < self.rows[r].1.len() => {
                 Some(Focus::Row(r, c + 1))
@@ -872,23 +1012,22 @@ impl App {
             (Focus::Row(r, c), Dir::Up) | (Focus::Row(r, c), Dir::Down) => {
                 let x = l.cover_x(c, self.row_target[r]) + l.cw / 2.0;
                 if d == Dir::Down && r + 1 < nrows {
-                    Some(Focus::Row(r + 1, self.nearest(&l, r + 1, x)))
-                } else if d == Dir::Up && r > 0 {
-                    Some(Focus::Row(r - 1, self.nearest(&l, r - 1, x)))
-                } else if d == Dir::Up && sides > 0 && x > l.side.0 {
-                    Some(Focus::Side(sides - 1))
-                } else if d == Dir::Up {
-                    Some(Focus::Feature)
-                } else {
+                    Some(Focus::Row(r + 1, self.nearest(l, r + 1, x)))
+                } else if d == Dir::Down {
                     None
+                } else if r > 0 {
+                    Some(Focus::Row(r - 1, self.nearest(l, r - 1, x)))
+                } else if sides > 0 && x > l.side.0 {
+                    // Closest card in the bottom row of the grid.
+                    let last_row = (sides - 1) / cols;
+                    (last_row * cols..sides)
+                        .min_by(|&a, &b| (side_cx(a) - x).abs().total_cmp(&(side_cx(b) - x).abs()))
+                        .map(Focus::Side)
+                } else {
+                    Some(Focus::Feature)
                 }
             }
             _ => None,
-        };
-        if let Some(n) = next {
-            self.focus = Some(n);
-            self.follow_focus(&l);
-            self.dirty = true;
         }
     }
 
@@ -958,7 +1097,14 @@ impl App {
             self.mouse_away = hit.is_none();
             self.dirty = true;
         }
+        if self.menu.is_some() {
+            if let Some(Hit::MenuItem(i)) = hit {
+                self.menu_hover(i);
+            }
+            return;
+        }
         match hit {
+            Some(Hit::Card(_)) if self.arranging.is_some() => {}
             Some(Hit::Card(f)) if self.screen == Screen::Home && self.focus != Some(f) => {
                 self.focus = Some(f);
                 self.dirty = true;
@@ -970,9 +1116,27 @@ impl App {
 
     /// Click: focuses; if it was already focused, activates it (opens the game, changes the option…).
     pub fn click(&mut self, wx: i32, wy: i32) {
-        let Some((hit, r)) = self.hit_at(wx, wy) else {
+        let hit = self.hit_at(wx, wy);
+        if self.menu.is_some() {
+            match hit {
+                Some((Hit::MenuItem(i), _)) => {
+                    self.menu_hover(i);
+                    self.menu_confirm();
+                }
+                Some((Hit::Foot(b), _)) => self.press(b),
+                _ => self.close_menu(), // click outside the panel
+            }
+            return;
+        }
+        let Some((hit, r)) = hit else {
             return;
         };
+        if self.arranging.is_some() {
+            if let Hit::Foot(b) = hit {
+                self.press(b);
+            }
+            return;
+        }
         match (self.screen, hit) {
             (_, Hit::Gear) => self.toggle_settings(),
             (_, Hit::Foot(b)) => self.press(b),
@@ -995,6 +1159,10 @@ impl App {
     }
 
     pub fn toggle_settings(&mut self) {
+        if self.arranging.is_some() {
+            return;
+        }
+        self.menu = None;
         self.screen = match self.screen {
             Screen::Home => {
                 self.set_item = None;
@@ -1048,6 +1216,12 @@ impl App {
         if self.reveal_focus() {
             return;
         }
+        if self.menu.is_some() {
+            return self.menu_confirm();
+        }
+        if self.arranging.is_some() {
+            return self.finish_arrange(true);
+        }
         match self.screen {
             Screen::Home => self.launch_focused(),
             Screen::Settings => self.settings_confirm(),
@@ -1056,6 +1230,12 @@ impl App {
 
     /// B button / Esc: goes back; on Home, Esc opens Settings.
     pub fn back(&mut self, from_keyboard: bool) {
+        if self.menu.is_some() {
+            return self.close_menu();
+        }
+        if self.arranging.is_some() {
+            return self.finish_arrange(false);
+        }
         match self.screen {
             Screen::Settings => self.settings_back(),
             Screen::Home if from_keyboard => self.toggle_settings(),
@@ -1066,6 +1246,9 @@ impl App {
     pub fn step(&mut self, d: Dir) {
         if self.reveal_focus() {
             return;
+        }
+        if self.menu.is_some() {
+            return self.menu_step(d);
         }
         match self.screen {
             Screen::Home => self.home_step(d),
@@ -1646,8 +1829,13 @@ impl App {
         // 4) Top bar, buttons and notice (or the Settings screen on top).
         if self.screen == Screen::Settings {
             self.draw_settings(&l);
+        } else if self.arranging.is_some() {
+            self.draw_arrange_banner(&l);
         } else {
             self.draw_topbar(&l, ui_t);
+        }
+        if self.screen == Screen::Home {
+            self.draw_menu(&l);
         }
         self.draw_footer(&l, ui_t);
 
@@ -1676,13 +1864,15 @@ impl App {
             let sel = self.shown_focus() == Some(Focus::Feature);
             self.card(Kind::Feature, gi, x, y, w, h, 22.0 * sc, sel, p);
             let g = self.games[gi].clone();
-            let tag = if g.last_played > 0 {
-                s.continue_playing
+            let tag = if !self.favs.is_empty() {
+                s.favorites.to_uppercase()
+            } else if g.last_played > 0 {
+                s.continue_playing.to_string()
             } else {
-                s.featured
+                s.featured.to_string()
             };
             self.draw_text(
-                tag,
+                &tag,
                 24.0 * sc,
                 true,
                 None,
@@ -1767,12 +1957,14 @@ impl App {
         }
 
         // Recents on the right.
+        // Smaller title on the 2×2 favorites grid.
+        let name_px = if self.side_cols > 1 { 28.0 } else { 36.0 } * sc;
         for k in 0..self.sides() {
             let gi = self.recents[k + 1];
             let p = intro(ui_t, 2.35 + 0.09 * k as f32, 0.55);
-            let (x, w, h) = l.side;
+            let (x, y, w, h) = self.side_rect(l, k);
             let x = x + 80.0 * sc * (1.0 - p);
-            let y = l.side_y(k) - ps;
+            let y = y - ps;
             let sel = self.shown_focus() == Some(Focus::Side(k));
             self.card(Kind::Side, gi, x, y, w, h, 18.0 * sc, sel, p);
             self.hits.push((Hit::Card(Focus::Side(k)), (x, y, w, h)));
@@ -1790,10 +1982,10 @@ impl App {
                     p,
                 );
             }
-            let (_, nh) = self.text_size(&g.name, 36.0 * sc, true);
+            let (_, nh) = self.text_size(&g.name, name_px, true);
             self.draw_text(
                 &g.name,
-                36.0 * sc,
+                name_px,
                 true,
                 Some(w - 56.0 * sc),
                 x + 28.0 * sc,
@@ -1811,8 +2003,13 @@ impl App {
                 continue;
             }
             let pl = intro(ui_t, 2.55 + 0.1 * r as f32, 0.4);
+            let title = match label.as_str() {
+                ROW_MORE_FAVORITES => s.more_favorites,
+                ROW_RECENT => s.recent,
+                other => platform_label(other),
+            };
             self.draw_text(
-                platform_label(label),
+                title,
                 32.0 * sc,
                 true,
                 None,
@@ -2068,6 +2265,12 @@ impl App {
         let mut x = l.w - l.m;
         let d = 38.0 * sc;
         let items: Vec<(Btn, &str)> = match self.screen {
+            Screen::Home if self.menu.is_some() => {
+                vec![(Btn::Confirm, s.select), (Btn::Back, s.close)]
+            }
+            Screen::Home if self.arranging.is_some() => {
+                vec![(Btn::Confirm, s.place), (Btn::Back, s.cancel)]
+            }
             Screen::Home => match self.focus {
                 Some(Focus::Store(i)) => {
                     let mut v = vec![(Btn::Confirm, s.open)];
@@ -2079,6 +2282,7 @@ impl App {
                 }
                 _ => vec![
                     (Btn::Confirm, s.play),
+                    (Btn::Close, s.options),
                     (Btn::Refresh, s.refresh),
                     (Btn::Menu, s.settings),
                 ],

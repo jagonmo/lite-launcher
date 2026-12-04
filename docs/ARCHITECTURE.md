@@ -90,6 +90,19 @@ sound; `T_LAND`, `T_UI`, `T_DONE`, slowed down by `BOOT_SLOW`), then `draw_home`
 screen, `draw_topbar` (title, stores, clock, Bluetooth, Wi-Fi, battery, gear) and `draw_footer`
 (button glyphs for the controller in use).
 
+### Favorites and the game menu (`ui/game_menu.rs`)
+
+`settings.favorites` holds game ids in the user's order. `set_games` builds the home from it:
+with favorites, `recents` (the top area) is the first five favorites and `side_cols` is 2 (a 2×2
+grid next to the large card, `side_rect`); the rest go to a "More favorites" row and recently
+played games to a "Recent" row (special row keys `ROW_MORE_FAVORITES` / `ROW_RECENT`), ahead of
+the platform rows. Without favorites it is the default layout.
+
+X opens `GameMenu` (Play, add/remove favorite, arrange). Arrange mode (`arranging` holds the
+original order for cancel) reuses `nav_target`: each move swaps the focused favorite with the one
+in that direction (`fav_pos` maps a focus to its position in the order) and rebuilds the home,
+keeping the moved game focused. A saves, B restores.
+
 ### Settings (`ui/settings_view.rs`)
 
 Fixed sections (Appearance, Wallpaper, Language, About). Each section is a list of `Item`;

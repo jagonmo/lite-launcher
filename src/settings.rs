@@ -51,6 +51,8 @@ pub struct Settings {
     pub accent_sync: bool,
     /// Windows: close Steam when you come back from a Steam game, if LiteLauncher started it.
     pub close_steam: bool,
+    /// Favorite game ids in the user's order ("steam:620", "pc:<path>"…); the first is shown large.
+    pub favorites: Vec<String>,
 }
 
 impl Default for Settings {
@@ -65,6 +67,7 @@ impl Default for Settings {
             wallpaper: String::new(),
             accent_sync: false,
             close_steam: true,
+            favorites: Vec::new(),
         }
     }
 }
@@ -80,6 +83,7 @@ fn to_json(s: &Settings) -> Value {
         "wallpaper": s.wallpaper,
         "accent_sync": s.accent_sync,
         "close_steam": s.close_steam,
+        "favorites": s.favorites,
     })
 }
 
@@ -110,6 +114,16 @@ pub fn parse(text: &str) -> Settings {
             .to_owned(),
         accent_sync: b("accent_sync", d.accent_sync),
         close_steam: b("close_steam", d.close_steam),
+        favorites: v
+            .get("favorites")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -173,6 +187,17 @@ mod tests {
             parse(r#"{ "language": "klingon" }"#).language,
             LangPref::Auto
         );
+    }
+
+    #[test]
+    fn favorites_keep_order_and_skip_junk() {
+        let s = parse(r#"{ "favorites": ["steam:620", 7, "pc:C:\\x.exe", "epic:Dove"] }"#);
+        assert_eq!(s.favorites, ["steam:620", "pc:C:\\x.exe", "epic:Dove"]);
+        assert!(parse(r#"{ "favorites": "steam:620" }"#)
+            .favorites
+            .is_empty());
+        let back = parse(&to_json(&s).to_string());
+        assert_eq!(back.favorites, s.favorites);
     }
 
     #[test]

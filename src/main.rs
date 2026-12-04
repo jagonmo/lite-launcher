@@ -603,6 +603,17 @@ fn main() {
                 }
             }
         }
+        // --menu: game menu of the focused card; --arrange: arrange-favorites mode.
+        if has("--menu") {
+            app.test_open_menu();
+        }
+        if has("--arrange") {
+            app.test_arrange();
+            // --moves RRD: steps taken while arranging (L/R/U/D).
+            if let Some(m) = arg_after(&args, "--moves") {
+                app.test_arrange_moves(m);
+            }
+        }
         // --net ethernet|wifi:N|wifi-none|wifi-off|airplane|none [--bt on|off]: fixed network icons.
         if let Some(v) = arg_after(&args, "--net") {
             use status::Link;
