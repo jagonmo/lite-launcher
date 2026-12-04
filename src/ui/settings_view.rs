@@ -28,6 +28,7 @@ pub(super) enum Item {
     BootAnim,
     BootSound,
     Clock,
+    Stores,
     Lang(LangPref),
 }
 
@@ -39,6 +40,7 @@ pub(super) fn items(sec: usize) -> Vec<Item> {
             Item::BootAnim,
             Item::BootSound,
             Item::Clock,
+            Item::Stores,
         ],
         1 => vec![
             Item::Lang(LangPref::Auto),
@@ -88,6 +90,10 @@ impl App {
 
     /// Guarda y aplica lo que dependa de los ajustes (idioma, hora).
     fn apply_settings(&mut self) {
+        // Sin íconos de tiendas, el foco no puede quedarse en uno.
+        if !self.settings.show_stores && matches!(self.focus, Some(Focus::Store(_))) {
+            self.focus = (!self.games.is_empty()).then_some(Focus::Feature);
+        }
         if let Err(e) = settings::save(&self.settings) {
             self.set_status(format!("settings.json: {e}"));
         }
@@ -116,6 +122,7 @@ impl App {
             Item::BootAnim => self.settings.boot_animation = dir > 0,
             Item::BootSound => self.settings.boot_sound = dir > 0,
             Item::Clock => self.settings.clock_24h = dir < 0,
+            Item::Stores => self.settings.show_stores = dir > 0,
             Item::Lang(_) => return false,
         }
         self.apply_settings();
@@ -136,6 +143,7 @@ impl App {
             Item::BootAnim => self.settings.boot_animation = !self.settings.boot_animation,
             Item::BootSound => self.settings.boot_sound = !self.settings.boot_sound,
             Item::Clock => self.settings.clock_24h = !self.settings.clock_24h,
+            Item::Stores => self.settings.show_stores = !self.settings.show_stores,
             Item::Lang(p) => self.settings.language = p,
         }
         self.apply_settings();
@@ -347,11 +355,11 @@ impl App {
             match it {
                 Item::Accent => self.draw_accent_row(lx, y, row_w, sc, p),
                 Item::Hue => self.draw_hue_row(lx, y, row_w, sc, p),
-                Item::BootAnim | Item::BootSound => {
-                    let (label, on) = if it == Item::BootAnim {
-                        (s.boot_anim, self.settings.boot_animation)
-                    } else {
-                        (s.boot_sound, self.settings.boot_sound)
+                Item::BootAnim | Item::BootSound | Item::Stores => {
+                    let (label, on) = match it {
+                        Item::BootAnim => (s.boot_anim, self.settings.boot_animation),
+                        Item::BootSound => (s.boot_sound, self.settings.boot_sound),
+                        _ => (s.stores, self.settings.show_stores),
                     };
                     let (_, th) = self.text_size(label, 28.0 * sc, false);
                     self.draw_text(
@@ -591,7 +599,7 @@ mod tests {
 
     #[test]
     fn secciones() {
-        assert_eq!(items(0).len(), 5);
+        assert_eq!(items(0).len(), 6);
         assert_eq!(items(1).len(), 3);
         assert!(items(2).is_empty());
     }

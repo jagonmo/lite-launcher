@@ -15,6 +15,7 @@ use crate::library::{self, Game};
 use crate::settings::Settings;
 use crate::sound;
 use crate::status::{self, Battery, Net};
+use crate::stores::{self, Store};
 use crate::text;
 use image::RgbaImage;
 use sdl2::pixels::PixelFormatEnum;
@@ -23,7 +24,8 @@ use sdl2::render::{BlendMode, Canvas, Texture, TextureCreator};
 use sdl2::video::{Window, WindowContext};
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::PI;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::Arc;
 use std::time::Instant;
 
 mod settings_view;
@@ -40,6 +42,17 @@ const T_LAND: f32 = 1.0; // la pluma se posa: latido + sonido
 const T_LOGO_OUT: f32 = 1.85;
 const T_UI: f32 = 2.15; // empieza a entrar la interfaz
 const T_DONE: f32 = 3.6;
+/// La pluma va más despacio que el resto: su parte (hasta T_UI) dura este factor más.
+const BOOT_SLOW: f32 = 1.4;
+
+/// Tiempo real → tiempo de la animación: lento durante la pluma, normal después.
+fn boot_clock(t: f32) -> f32 {
+    if t < T_UI * BOOT_SLOW {
+        t / BOOT_SLOW
+    } else {
+        t - T_UI * (BOOT_SLOW - 1.0)
+    }
+}
 
 // ------------------------------------------------------------------ texturas
 
@@ -194,6 +207,8 @@ pub enum Focus {
     Feature,
     Side(usize),
     Row(usize, usize),
+    /// Ícono de tienda en la barra superior.
+    Store(usize),
 }
 
 /// Medidas de pantalla (diseño pensado a 1920×1080 y escalado).
@@ -263,6 +278,8 @@ enum Btn {
     Refresh,
     Back,
     Menu,
+    /// X en Xbox, □ en PlayStation, Y en Nintendo: cerrar una tienda.
+    Close,
 }
 
 /// Pantalla visible.
@@ -294,6 +311,7 @@ pub struct Icons {
     ps_cross: Tex,
     ps_triangle: Tex,
     ps_circle: Tex,
+    ps_square: Tex,
     gear: Tex,
 }
 
@@ -303,6 +321,7 @@ pub struct App {
     texts: HashMap<String, Tex>,
     shapes: HashMap<String, Tex>,
     icons: Icons,
+    store_tex: Vec<Option<Tex>>,
     tc: TextureCreator<WindowContext>,
     pub canvas: Canvas<Window>,
 
@@ -354,6 +373,10 @@ pub struct App {
     /// Elemento bajo el puntero (solo para iluminar el engrane).
     hover: Option<Hit>,
     pub screen: Screen,
+    stores: Vec<Store>,
+    store_run: Vec<bool>,
+    store_ch: (Sender<Vec<bool>>, Receiver<Vec<bool>>),
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Ajustes: sección elegida y opción enfocada (`None` = la lista de secciones).
     set_sec: usize,
     set_item: Option<usize>,
@@ -388,6 +411,7 @@ impl App {
             ps_cross: up(include_bytes!("../assets/ps_cross.png")),
             ps_triangle: up(include_bytes!("../assets/ps_triangle.png")),
             ps_circle: up(include_bytes!("../assets/ps_circle.png")),
+            ps_square: up(include_bytes!("../assets/ps_square.png")),
             gear: up(include_bytes!("../assets/gear.png")),
         };
         let clock = status::clock(settings.clock_24h);
@@ -396,6 +420,7 @@ impl App {
             texts: HashMap::new(),
             shapes: HashMap::new(),
             icons,
+            store_tex: Vec::new(),
             tc,
             canvas,
             fonts,
@@ -437,6 +462,10 @@ impl App {
             hits: Vec::new(),
             hover: None,
             screen: Screen::Home,
+            stores: Vec::new(),
+            store_run: Vec::new(),
+            store_ch: std::sync::mpsc::channel(),
+            wake: None,
             set_sec: 0,
             set_item: None,
             set_since: Instant::now(),
@@ -445,6 +474,7 @@ impl App {
 
     /// Libera todas las texturas antes de que se destruya el renderer.
     pub fn shutdown(&mut self) {
+        self.store_tex.clear();
         self.arts.clear();
         self.texts.clear();
         self.shapes.clear();
@@ -455,6 +485,10 @@ impl App {
 
     pub fn set_games(&mut self, games: Vec<Game>) {
         let keep = self.focused_game().map(|g| g.id.clone());
+        let keep_store = match self.focus {
+            Some(Focus::Store(i)) => Some(i),
+            _ => None,
+        };
         self.games = games;
         let mut rec: Vec<usize> = (0..self.games.len())
             .filter(|&i| self.games[i].last_played > 0)
@@ -494,7 +528,104 @@ impl App {
                 self.focus = Some(f);
             }
         }
+        if let Some(i) = keep_store.filter(|&i| i < self.visible_stores()) {
+            self.focus = Some(Focus::Store(i));
+        }
         self.dirty = true;
+    }
+
+    // ---------------------------------------------------------------- tiendas
+
+    /// Tiendas detectadas; `wake` despierta el bucle cuando llega su estado (abierta/cerrada).
+    pub fn set_stores(&mut self, stores: Vec<Store>, wake: Option<Arc<dyn Fn() + Send + Sync>>) {
+        self.store_tex = stores
+            .iter()
+            .map(|st| stores::icon(st).and_then(|img| upload(&self.tc, &img)))
+            .collect();
+        self.store_run = vec![false; stores.len()];
+        self.stores = stores;
+        self.wake = wake;
+        self.refresh_stores(&[0]);
+        self.dirty = true;
+    }
+
+    fn visible_stores(&self) -> usize {
+        if self.settings.show_stores {
+            self.stores.len()
+        } else {
+            0
+        }
+    }
+
+    /// Revisa en segundo plano qué tiendas están abiertas, tras cada espera (ms) indicada.
+    pub fn refresh_stores(&self, delays_ms: &[u64]) {
+        if self.stores.is_empty() {
+            return;
+        }
+        let list = self.stores.clone();
+        let tx = self.store_ch.0.clone();
+        let wake = self.wake.clone();
+        let delays = delays_ms.to_vec();
+        std::thread::spawn(move || {
+            for d in delays {
+                std::thread::sleep(std::time::Duration::from_millis(d));
+                if tx.send(stores::running(&list)).is_err() {
+                    return;
+                }
+                if let Some(w) = &wake {
+                    w();
+                }
+            }
+        });
+    }
+
+    /// Marca una tienda como abierta (para capturas de prueba).
+    pub fn set_store_running(&mut self, i: usize, on: bool) {
+        if let Some(r) = self.store_run.get_mut(i) {
+            *r = on;
+        }
+        // Ignorar la revisión real de procesos que ya esté en camino.
+        self.store_ch = std::sync::mpsc::channel();
+    }
+
+    fn open_store(&mut self, i: usize) {
+        let Some(st) = self.stores.get(i) else { return };
+        let name = st.name;
+        let tpl = if stores::open(st) {
+            self.s.opening
+        } else {
+            self.s.failed
+        };
+        self.set_status(i18n::fill(tpl, name));
+        self.refresh_stores(&[2500, 8000]);
+    }
+
+    fn close_store(&mut self, i: usize) {
+        if !self.store_run.get(i).copied().unwrap_or(false) {
+            return;
+        }
+        let Some(st) = self.stores.get(i) else { return };
+        let name = st.name;
+        stores::close(st);
+        self.set_status(i18n::fill(self.s.closing, name));
+        self.refresh_stores(&[1500, 5000, 12000]);
+    }
+
+    /// Botón X (□ / Y en Nintendo), tecla X o clic derecho: cerrar la tienda enfocada.
+    pub fn secondary(&mut self) {
+        if let (Screen::Home, Some(Focus::Store(i))) = (self.screen, self.focus) {
+            self.close_store(i);
+        }
+    }
+
+    /// Clic derecho sobre un ícono de tienda: cerrarla.
+    pub fn right_click(&mut self, wx: i32, wy: i32) {
+        if let Some((Hit::Card(Focus::Store(i)), _)) = self.hit_at(wx, wy) {
+            if self.screen == Screen::Home {
+                self.focus = Some(Focus::Store(i));
+                self.close_store(i);
+            }
+        }
     }
 
     pub fn rescan(&mut self) {
@@ -521,6 +652,7 @@ impl App {
             Focus::Feature => self.recents.first().copied(),
             Focus::Side(k) => self.recents.get(k + 1).copied(),
             Focus::Row(r, c) => self.rows.get(r).and_then(|(_, v)| v.get(c)).copied(),
+            Focus::Store(_) => None,
         }
     }
 
@@ -564,13 +696,27 @@ impl App {
     }
 
     fn home_step(&mut self, d: Dir) {
-        let Some(f) = self.focus else { return };
+        let ns = self.visible_stores();
+        let Some(f) = self.focus else {
+            // Biblioteca vacía: solo quedan las tiendas.
+            if ns > 0 {
+                self.focus = Some(Focus::Store(0));
+                self.dirty = true;
+            }
+            return;
+        };
         let l = self.lay();
         let sides = self.sides();
         let nrows = self.rows.len();
+        let has_games = !self.games.is_empty();
         let feat_cx = l.feat.0 + l.feat.2 / 2.0;
         let side_cx = l.side.0 + l.side.1 / 2.0;
         let next = match (f, d) {
+            (Focus::Store(i), Dir::Left) if i > 0 => Some(Focus::Store(i - 1)),
+            (Focus::Store(i), Dir::Right) if i + 1 < ns => Some(Focus::Store(i + 1)),
+            (Focus::Store(_), Dir::Down) if has_games => Some(Focus::Feature),
+            (Focus::Feature, Dir::Up) if ns > 0 => Some(Focus::Store(0)),
+            (Focus::Side(0), Dir::Up) if ns > 0 => Some(Focus::Store(ns - 1)),
             (Focus::Feature, Dir::Right) if sides > 0 => Some(Focus::Side(0)),
             (Focus::Feature, Dir::Down) if nrows > 0 => {
                 Some(Focus::Row(0, self.nearest(&l, 0, feat_cx)))
@@ -741,6 +887,10 @@ impl App {
     }
 
     pub fn launch_focused(&mut self) {
+        if let Some(Focus::Store(i)) = self.focus {
+            self.open_store(i);
+            return;
+        }
         let Some(g) = self.focused_game().cloned() else {
             return;
         };
@@ -756,6 +906,12 @@ impl App {
 
     /// Recoge lo que terminaron de cargar los hilos y el estado de red.
     pub fn poll_background(&mut self) {
+        while let Ok(run) = self.store_ch.1.try_recv() {
+            if run.len() == self.store_run.len() && run != self.store_run {
+                self.store_run = run;
+                self.dirty = true;
+            }
+        }
         while let Ok(Loaded { key, img, fallback }) = self.loader.rx.try_recv() {
             self.pending.remove(&key);
             match img.and_then(|i| upload(&self.tc, &i)) {
@@ -907,6 +1063,9 @@ impl App {
             (_, Btn::Refresh) => "Y",
             (_, Btn::Back) => "B",
             (_, Btn::Menu) => "",
+            (InputKind::Keyboard, Btn::Close) => "X",
+            (InputKind::Nintendo, Btn::Close) => "Y",
+            (_, Btn::Close) => "X",
         }
     }
 
@@ -962,6 +1121,7 @@ impl App {
                 Btn::Confirm => (&mut self.icons.ps_cross, (110, 160, 235)),
                 Btn::Refresh => (&mut self.icons.ps_triangle, (60, 200, 160)),
                 Btn::Back | Btn::Menu => (&mut self.icons.ps_circle, (235, 100, 100)),
+                Btn::Close => (&mut self.icons.ps_square, (215, 130, 200)),
             };
             let i = d * 0.13;
             blit(
@@ -980,6 +1140,7 @@ impl App {
             (InputKind::Xbox, Btn::Confirm) => (107, 196, 72),
             (InputKind::Xbox, Btn::Refresh) => (240, 196, 40),
             (InputKind::Xbox, Btn::Back) => (232, 84, 72),
+            (InputKind::Xbox, Btn::Close) => (70, 140, 235),
             _ => neutral,
         };
         let label = self.glyph_label(b);
@@ -1080,6 +1241,11 @@ impl App {
         let t = self
             .time_override
             .unwrap_or_else(|| self.boot_start.elapsed().as_secs_f32());
+        let t = if self.settings.boot_animation {
+            boot_clock(t)
+        } else {
+            t
+        };
         // Sin animación de arranque, la interfaz entra de inmediato (con su entrada escalonada).
         let ui_t = if self.settings.boot_animation {
             t
@@ -1465,6 +1631,8 @@ impl App {
         let dy = -18.0 * sc * (1.0 - p);
         let s = self.s;
         self.draw_text(s.home, 40.0 * sc, true, None, l.m, 40.0 * sc + dy, WHITE, p);
+        let (title_w, _) = self.text_size(s.home, 40.0 * sc, true);
+        self.draw_stores(l.m + title_w + 44.0 * sc, 64.0 * sc + dy, sc, p);
 
         // De derecha a izquierda: % batería, batería, Wi-Fi, Bluetooth, hora.
         let mut x = l.w - l.m;
@@ -1543,6 +1711,80 @@ impl App {
         ));
     }
 
+    /// Íconos pequeños de las tiendas junto al título; un punto debajo si está abierta.
+    fn draw_stores(&mut self, x0: f32, cy: f32, sc: f32, p: f32) {
+        let n = self.visible_stores();
+        let sz = 44.0 * sc;
+        let gap = 18.0 * sc;
+        let acc = self.settings.accent;
+        for i in 0..n {
+            let x = x0 + i as f32 * (sz + gap);
+            let y = cy - sz / 2.0;
+            let sel = self.focus == Some(Focus::Store(i));
+            if sel {
+                let b = 5.0 * sc;
+                let ring = self.shape(format!("sring:{sz:.0}"), || {
+                    gfx::round_ring(
+                        (sz + 2.0 * b) as u32,
+                        (sz + 2.0 * b) as u32,
+                        14.0 * sc,
+                        3.0 * sc,
+                    )
+                });
+                self.draw_shape(&ring, x - b, y - b, sz + 2.0 * b, sz + 2.0 * b, p, acc);
+            }
+            let a = if sel { p } else { p * 0.82 };
+            if let Some(Some(t)) = self.store_tex.get_mut(i) {
+                let pad = 3.0 * sc;
+                blit(
+                    &mut self.canvas,
+                    t,
+                    x + pad,
+                    y + pad,
+                    sz - 2.0 * pad,
+                    sz - 2.0 * pad,
+                    a,
+                    WHITE,
+                );
+            } else {
+                // Sin ícono instalado: cuadro con la inicial.
+                let bk = self.shape(format!("sbox:{sz:.0}"), || {
+                    gfx::round_rect(sz as u32, sz as u32, 11.0 * sc)
+                });
+                self.draw_shape(&bk, x, y, sz, sz, a, PANEL);
+                let ini = self.stores[i].initial();
+                let (tw, th) = self.text_size(&ini, 24.0 * sc, true);
+                self.draw_text(
+                    &ini,
+                    24.0 * sc,
+                    true,
+                    None,
+                    x + (sz - tw) / 2.0,
+                    y + (sz - th) / 2.0,
+                    if sel { WHITE } else { SOFT },
+                    a,
+                );
+            }
+            if self.store_run.get(i).copied().unwrap_or(false) {
+                let d = 7.0 * sc;
+                let dk = self.shape(format!("circle:{d:.0}"), || gfx::circle(d as u32));
+                self.draw_shape(&dk, x + (sz - d) / 2.0, y + sz + 7.0 * sc, d, d, p, acc);
+            }
+            let pad = 8.0 * sc;
+            self.hits.push((
+                Hit::Card(Focus::Store(i)),
+                (x - pad, y - pad, sz + 2.0 * pad, sz + 2.0 * pad),
+            ));
+        }
+        if let Some(Focus::Store(i)) = self.focus {
+            // Nombre de la tienda enfocada, a la derecha de los íconos.
+            let name = self.stores.get(i).map(|st| st.name).unwrap_or("");
+            let (_, th) = self.text_size(name, 24.0 * sc, false);
+            let x = x0 + n as f32 * (sz + gap) + 4.0 * sc;
+            self.draw_text(name, 24.0 * sc, false, None, x, cy - th / 2.0, SOFT, p);
+        }
+    }
+
     fn draw_footer(&mut self, l: &Lay, ui_t: f32) {
         let sc = l.sc;
         let p = intro(ui_t, 3.05, 0.4);
@@ -1551,11 +1793,21 @@ impl App {
         let mut x = l.w - l.m;
         let d = 38.0 * sc;
         let items: Vec<(Btn, &str)> = match self.screen {
-            Screen::Home => vec![
-                (Btn::Confirm, s.play),
-                (Btn::Refresh, s.refresh),
-                (Btn::Menu, s.settings),
-            ],
+            Screen::Home => match self.focus {
+                Some(Focus::Store(i)) => {
+                    let mut v = vec![(Btn::Confirm, s.open)];
+                    if self.store_run.get(i).copied().unwrap_or(false) {
+                        v.push((Btn::Close, s.close));
+                    }
+                    v.push((Btn::Menu, s.settings));
+                    v
+                }
+                _ => vec![
+                    (Btn::Confirm, s.play),
+                    (Btn::Refresh, s.refresh),
+                    (Btn::Menu, s.settings),
+                ],
+            },
             Screen::Settings => vec![(Btn::Confirm, s.change), (Btn::Back, s.back)],
         };
         for (btn, label) in items {
@@ -1638,7 +1890,7 @@ impl App {
             a,
             acc,
         );
-        // Nombre y barra de carga.
+        // Nombre.
         let pw = ease_out((t - 1.05) / 0.45);
         let name = "LiteLauncher";
         let (tw, _) = self.text_size(name, 46.0 * sc, true);
@@ -1653,29 +1905,6 @@ impl App {
             WHITE,
             pw * (1.0 - out),
         );
-        let pb = ease_out((t - 1.15) / 0.65);
-        if pb > 0.0 {
-            let (bw, by) = (260.0 * sc, cy + 240.0 * sc - 40.0 * sc * out);
-            let ba = clamp01((t - 1.1) / 0.2) * (1.0 - out);
-            fill(
-                &mut self.canvas,
-                (l.w - bw) / 2.0,
-                by,
-                bw,
-                6.0 * sc,
-                WHITE,
-                ba * 0.16,
-            );
-            fill(
-                &mut self.canvas,
-                (l.w - bw) / 2.0,
-                by,
-                bw * pb,
-                6.0 * sc,
-                acc,
-                ba,
-            );
-        }
     }
 }
 

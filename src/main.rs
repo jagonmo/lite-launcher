@@ -13,6 +13,7 @@ mod settings;
 mod sound;
 mod state;
 mod status;
+mod stores;
 mod text;
 mod ui;
 
@@ -155,6 +156,7 @@ fn handle(
                 // Volvimos de un juego (o arrancamos): refrescar por si cambió algo.
                 app.focused = true;
                 app.rescan();
+                app.refresh_stores(&[0, 3000]);
             }
             WindowEvent::FocusLost => {
                 app.focused = false;
@@ -188,6 +190,7 @@ fn handle(
                 Button::B => app.back(false),
                 Button::Start | Button::Back => app.toggle_settings(),
                 Button::Y => app.rescan(),
+                Button::X => app.secondary(),
                 b => {
                     if let Some(d) = button_dir(b) {
                         press(app, inp, d)
@@ -228,6 +231,15 @@ fn handle(
             used(app, mouse, InputKind::Keyboard, true);
             app.click(x, y);
         }
+        Event::MouseButtonDown {
+            mouse_btn: MouseButton::Right,
+            x,
+            y,
+            ..
+        } => {
+            used(app, mouse, InputKind::Keyboard, true);
+            app.right_click(x, y);
+        }
         Event::MouseWheel { y, .. } if y != 0 => {
             used(app, mouse, InputKind::Keyboard, true);
             app.step(if y > 0 { Dir::Up } else { Dir::Down });
@@ -244,6 +256,8 @@ fn handle(
                 app.confirm()
             } else if k == Keycode::F5 {
                 app.rescan()
+            } else if k == Keycode::X {
+                app.secondary()
             } else if k == Keycode::Escape || k == Keycode::Backspace {
                 app.back(k == Keycode::Escape); // Esc en Inicio abre Ajustes
             }
@@ -529,6 +543,9 @@ fn main() {
 
     let s = i18n::strings(i18n::detect());
     let mut app = App::new(canvas, fonts, s, settings, loader, net_rx, audio);
+    let wake: std::sync::Arc<dyn Fn() + Send + Sync> =
+        std::sync::Arc::new(waker(events.event_sender()));
+    app.set_stores(stores::detect(), Some(wake));
     if has("--demo") {
         app.set_games(demo_games());
     } else {
@@ -551,6 +568,7 @@ fn main() {
             let target = match parts[0] {
                 "side" => Focus::Side(n(1)),
                 "row" => Focus::Row(n(1), n(2)),
+                "store" => Focus::Store(n(1)),
                 _ => Focus::Feature,
             };
             // Llegar navegando, para que los desplazamientos queden como en uso real.
@@ -564,6 +582,11 @@ fn main() {
                     app.step(Dir::Left);
                 }
                 for _ in 0..c {
+                    app.step(Dir::Right);
+                }
+            } else if let Focus::Store(i) = target {
+                app.step(Dir::Up);
+                for _ in 0..i {
                     app.step(Dir::Right);
                 }
             } else if let Focus::Side(k) = target {
@@ -597,6 +620,10 @@ fn main() {
             Some("keyboard") => InputKind::Keyboard,
             _ => InputKind::Xbox,
         });
+        // --store-running N  muestra la tienda N como abierta.
+        if let Some(i) = arg_after(&args, "--store-running").and_then(|v| v.parse().ok()) {
+            app.set_store_running(i, true);
+        }
         // --hover x:y  simula el puntero del ratón en esa posición.
         if let Some((hx, hy)) = arg_after(&args, "--hover").and_then(|v| v.split_once(':')) {
             app.render();
