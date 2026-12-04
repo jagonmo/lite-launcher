@@ -1,8 +1,9 @@
-//! Pantalla de Ajustes: Apariencia, Idioma y Acerca de.
+//! Pantalla de Ajustes: Apariencia, Fondo de pantalla, Idioma y Acerca de.
 //! Cada cambio se aplica al momento y se guarda en `settings.json`.
 
 use super::*;
 use crate::settings::{self, LangPref};
+use crate::wallpaper;
 
 /// Colores de acento predefinidos.
 pub(super) const PRESETS: [Rgb; 8] = [
@@ -16,7 +17,8 @@ pub(super) const PRESETS: [Rgb; 8] = [
     (165, 110, 255), // morado
 ];
 
-const SECTIONS: usize = 3;
+const SECTIONS: usize = 4;
+const SEC_ABOUT: usize = 3;
 const PANEL_BG: Rgb = (18, 20, 28);
 const ROW_BG: Rgb = (30, 36, 52);
 const OFF: Rgb = (60, 64, 78);
@@ -29,6 +31,9 @@ pub(super) enum Item {
     BootSound,
     Clock,
     Stores,
+    WallPick,
+    WallSync,
+    WallFolder,
     Lang(LangPref),
 }
 
@@ -42,7 +47,8 @@ pub(super) fn items(sec: usize) -> Vec<Item> {
             Item::Clock,
             Item::Stores,
         ],
-        1 => vec![
+        1 => vec![Item::WallPick, Item::WallSync, Item::WallFolder],
+        2 => vec![
             Item::Lang(LangPref::Auto),
             Item::Lang(LangPref::Es),
             Item::Lang(LangPref::En),
@@ -56,6 +62,7 @@ fn item_h(it: Item) -> f32 {
         Item::Accent => 156.0,
         Item::Hue => 126.0,
         Item::Lang(_) => 86.0,
+        Item::WallFolder => 140.0,
         _ => 98.0,
     }
 }
@@ -83,7 +90,8 @@ impl App {
     fn section_name(&self, k: usize) -> &'static str {
         match k {
             0 => self.s.appearance,
-            1 => self.s.language,
+            1 => self.s.wallpaper,
+            2 => self.s.language,
             _ => self.s.about,
         }
     }
@@ -111,11 +119,13 @@ impl App {
     fn adjust(&mut self, it: Item, dir: i32) -> bool {
         match it {
             Item::Accent => {
+                self.settings.accent_sync = false;
                 let i = nearest_preset(self.settings.accent) as i32;
                 let n = (i + dir).clamp(0, PRESETS.len() as i32 - 1) as usize;
                 self.settings.accent = PRESETS[n];
             }
             Item::Hue => {
+                self.settings.accent_sync = false;
                 let (h, _, _) = gfx::to_hsv(self.settings.accent);
                 self.settings.accent = from_hue(h + 10.0 * dir as f32);
             }
@@ -123,7 +133,37 @@ impl App {
             Item::BootSound => self.settings.boot_sound = dir > 0,
             Item::Clock => self.settings.clock_24h = dir < 0,
             Item::Stores => self.settings.show_stores = dir > 0,
-            Item::Lang(_) => return false,
+            Item::WallPick => {
+                self.cycle_wallpaper(dir);
+                return true;
+            }
+            Item::WallSync => return self.set_sync(dir > 0),
+            Item::WallFolder | Item::Lang(_) => return false,
+        }
+        self.apply_settings();
+        true
+    }
+
+    /// Pasa al fondo anterior/siguiente: "" (portada del juego) y luego los archivos.
+    fn cycle_wallpaper(&mut self, dir: i32) {
+        self.walls = wallpaper::list();
+        let mut opts = vec![String::new()];
+        opts.extend(self.walls.iter().cloned());
+        let cur = opts
+            .iter()
+            .position(|n| *n == self.settings.wallpaper)
+            .unwrap_or(0) as i32;
+        let n = opts.len() as i32;
+        self.settings.wallpaper = opts[(cur + dir).rem_euclid(n) as usize].clone();
+        self.load_wallpaper();
+        self.apply_settings();
+    }
+
+    fn set_sync(&mut self, on: bool) -> bool {
+        self.settings.accent_sync = on;
+        if on {
+            // Tomar el color del fondo actual ya mismo.
+            self.load_wallpaper();
         }
         self.apply_settings();
         true
@@ -133,10 +173,12 @@ impl App {
     fn activate(&mut self, it: Item) {
         match it {
             Item::Accent => {
+                self.settings.accent_sync = false;
                 let i = nearest_preset(self.settings.accent);
                 self.settings.accent = PRESETS[(i + 1) % PRESETS.len()];
             }
             Item::Hue => {
+                self.settings.accent_sync = false;
                 let (h, _, _) = gfx::to_hsv(self.settings.accent);
                 self.settings.accent = from_hue(h + 30.0);
             }
@@ -144,6 +186,16 @@ impl App {
             Item::BootSound => self.settings.boot_sound = !self.settings.boot_sound,
             Item::Clock => self.settings.clock_24h = !self.settings.clock_24h,
             Item::Stores => self.settings.show_stores = !self.settings.show_stores,
+            Item::WallPick => return self.cycle_wallpaper(1),
+            Item::WallSync => {
+                self.set_sync(!self.settings.accent_sync);
+                return;
+            }
+            Item::WallFolder => {
+                open_folder(&wallpaper::dir());
+                self.walls = wallpaper::list();
+                return;
+            }
             Item::Lang(p) => self.settings.language = p,
         }
         self.apply_settings();
@@ -220,10 +272,12 @@ impl App {
                 }
             }
             Hit::Swatch(k) => {
+                self.settings.accent_sync = false;
                 self.settings.accent = PRESETS[k.min(PRESETS.len() - 1)];
                 self.apply_settings();
             }
             Hit::Hue => {
+                self.settings.accent_sync = false;
                 self.settings.accent = from_hue(frac.clamp(0.0, 1.0) * 360.0);
                 self.apply_settings();
             }
@@ -282,7 +336,7 @@ impl App {
                     acc,
                     p,
                 );
-                if self.set_item.is_none() {
+                if self.set_item.is_none() && !self.mouse_away {
                     let b = (4.0 * sc).max(2.0);
                     let ring = self.shape(format!("ring:{w:.0}x{h:.0}:s"), || {
                         gfx::round_ring(
@@ -317,7 +371,7 @@ impl App {
         self.draw_text(title, 44.0 * sc, true, None, x0, 40.0 * sc, WHITE, p);
         let mut y = 140.0 * sc;
 
-        if self.set_sec == 2 {
+        if self.set_sec == SEC_ABOUT {
             self.draw_about(x0, y, row_w, sc, p);
             return;
         }
@@ -325,7 +379,7 @@ impl App {
         for (i, it) in items(self.set_sec).into_iter().enumerate() {
             let h = item_h(it) * sc;
             let rh = h - 14.0 * sc;
-            let focused = self.set_item == Some(i);
+            let focused = self.set_item == Some(i) && !self.mouse_away;
             let rk = self.shape(format!("rr:{row_w:.0}x{rh:.0}:row"), || {
                 gfx::round_rect(row_w as u32, rh as u32, 16.0 * sc)
             });
@@ -373,6 +427,80 @@ impl App {
                         p,
                     );
                     self.draw_toggle(x0 + row_w - 28.0 * sc, y + rh / 2.0, on, sc, p);
+                }
+                Item::WallSync => {
+                    let label = s.wall_sync;
+                    let (_, th) = self.text_size(label, 28.0 * sc, false);
+                    self.draw_text(
+                        label,
+                        28.0 * sc,
+                        false,
+                        None,
+                        lx,
+                        y + (rh - th) / 2.0,
+                        WHITE,
+                        p,
+                    );
+                    let on = self.settings.accent_sync;
+                    self.draw_toggle(x0 + row_w - 28.0 * sc, y + rh / 2.0, on, sc, p);
+                }
+                Item::WallPick => {
+                    let (_, th) = self.text_size(s.wall_image, 28.0 * sc, false);
+                    self.draw_text(
+                        s.wall_image,
+                        28.0 * sc,
+                        false,
+                        None,
+                        lx,
+                        y + (rh - th) / 2.0,
+                        WHITE,
+                        p,
+                    );
+                    let cur = &self.settings.wallpaper;
+                    let mut label = if cur.is_empty() {
+                        s.wall_none.to_string()
+                    } else {
+                        cur.clone()
+                    };
+                    if self.wall.as_ref().is_some_and(|w| w.frames.is_some()) {
+                        label = format!("{label} · {}", s.animated);
+                    }
+                    let label = format!("‹  {label}  ›");
+                    let (tw, th) = self.text_size(&label, 24.0 * sc, true);
+                    let (pw, ph) = ((tw + 48.0 * sc).round(), (52.0 * sc).round());
+                    let rx = x0 + row_w - 28.0 * sc - pw;
+                    let pk = self.shape(format!("pill:{pw:.0}x{ph:.0}"), || {
+                        gfx::round_rect(pw as u32, ph as u32, ph / 2.0)
+                    });
+                    let py = y + (rh - ph) / 2.0;
+                    self.draw_shape(&pk, rx, py, pw, ph, p, acc);
+                    self.draw_text(
+                        &label,
+                        24.0 * sc,
+                        true,
+                        None,
+                        rx + (pw - tw) / 2.0,
+                        py + (ph - th) / 2.0,
+                        WHITE,
+                        p,
+                    );
+                }
+                Item::WallFolder => {
+                    self.draw_text(
+                        s.wall_folder,
+                        28.0 * sc,
+                        false,
+                        None,
+                        lx,
+                        y + 22.0 * sc,
+                        WHITE,
+                        p,
+                    );
+                    let n = self.walls.len();
+                    let hint = format!("{} ({n})", s.wall_hint);
+                    self.draw_text(&hint, 22.0 * sc, false, None, lx, y + 64.0 * sc, DIM, p);
+                    let path = wallpaper::dir().display().to_string();
+                    self.draw_text(&path, 22.0 * sc, false, None, lx, y + 94.0 * sc, DIM, p);
                 }
                 Item::Clock => {
                     let (_, th) = self.text_size(s.clock, 28.0 * sc, false);
@@ -585,6 +713,18 @@ impl App {
     }
 }
 
+/// Abre una carpeta en el explorador de archivos.
+fn open_folder(dir: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let _ = crate::platform::run_program("explorer.exe", &[dir.display().to_string()], None);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = crate::platform::open_uri(&dir.display().to_string());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -601,6 +741,7 @@ mod tests {
     fn secciones() {
         assert_eq!(items(0).len(), 6);
         assert_eq!(items(1).len(), 3);
-        assert!(items(2).is_empty());
+        assert_eq!(items(2).len(), 3);
+        assert!(items(SEC_ABOUT).is_empty());
     }
 }

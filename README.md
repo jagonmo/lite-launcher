@@ -45,6 +45,19 @@ En Linux usa el SDL2 del sistema (`libsdl2-2.0-0` en Debian/Ubuntu; SteamOS ya l
 | Menú / Start (＋ en Nintendo) | Esc en Inicio · engrane ⚙ | Abrir o cerrar Ajustes |
 | —                   | pasar el ratón         | Ilumina la tarjeta u opción como si la eligieras con flechas |
 
+## Fondos de pantalla
+
+Copia imágenes a la carpeta `wallpapers` (junto a `settings.json`; Ajustes → Fondo de pantalla →
+"Abrir carpeta de fondos" la abre) y elígelas en Ajustes con izquierda/derecha.
+
+- Fijos: PNG, JPG, BMP y WebP. Se reducen al tamaño de la pantalla para no gastar memoria.
+- Animados: GIF y WebP animado. Se decodifican cuadro a cuadro, solo se redibuja al ritmo de la
+  animación y se pausan mientras juegas (cuando LiteLauncher no está en primer plano).
+- Video (MP4) no: necesitaría incluir un decodificador de video pesado. Puedes convertirlo a
+  WebP animado, por ejemplo: `ffmpeg -i fondo.mp4 -vf "fps=24,scale=1280:-1" -loop 0 fondo.webp`.
+- "Color de acento según el fondo" toma el tono principal de la imagen; elegir un color a mano lo
+  desactiva.
+
 ## Steam sin ventana
 
 En Windows los juegos de Steam se abren con `steam.exe -silent -applaunch <id>`: si Steam no
@@ -69,6 +82,8 @@ Desde el engrane ⚙ junto al reloj, el botón Menú/Start o Esc:
 - **Apariencia:** color de acento (8 colores o tono personalizado con barra), animación de
   inicio, sonido del latido y reloj de 24 h / 12 h.
 - **Accesos a tiendas:** mostrar u ocultar los íconos de tiendas de la barra superior.
+- **Fondo de pantalla:** elige una imagen de la carpeta `wallpapers` (o la portada del juego,
+  por defecto) y si el color de acento se toma del fondo.
 - **Idioma:** automático (idioma del sistema), español o inglés.
 - **Acerca de:** versión y carpeta de configuración.
 
@@ -82,7 +97,9 @@ también puedes editar a mano:
   "boot_sound": true,
   "clock_24h": true,
   "language": "auto",
-  "show_stores": true
+  "show_stores": true,
+  "wallpaper": "aurora.gif",
+  "accent_sync": true
 }
 ```
 
