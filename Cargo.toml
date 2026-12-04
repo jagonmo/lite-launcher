@@ -1,0 +1,27 @@
+[package]
+name = "litelauncher"
+version = "0.1.0"
+edition = "2021"
+description = "Launcher ligero a pantalla completa para jugar con control (Steam, Epic)"
+rust-version = "1.75"
+
+[dependencies]
+fontdue = "0.9"
+serde_json = "1"
+sys-locale = "0.3"
+
+# En Windows SDL2 se compila dentro del ejecutable: un solo .exe sin DLLs.
+[target.'cfg(windows)'.dependencies]
+sdl2 = { version = "=0.38.0", features = ["unsafe_textures", "bundled", "static-link"] }
+winreg = "0.56"
+
+# En Linux se usa el SDL2 del sistema (SteamOS y la mayoría de distros ya lo traen).
+[target.'cfg(not(windows))'.dependencies]
+sdl2 = { version = "=0.38.0", features = ["unsafe_textures"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
