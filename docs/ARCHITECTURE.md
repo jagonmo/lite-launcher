@@ -1,6 +1,6 @@
 # Architecture
 
-How LiteLauncher is put together. To use it, see the [README](../README.md); to build, test and
+How WinGame is put together. To use it, see the [README](../README.md); to build, test and
 release, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Design goals
@@ -134,7 +134,7 @@ pub struct Game {
 ```
 
 `scan_all()` merges every source below + `games.json`, combines the dates with `state.json` (what
-LiteLauncher launched) and sorts by name.
+WinGame launched) and sorts by name.
 
 | Source | Where it reads | Filters out |
 |--------|----------------|-------------|
@@ -224,8 +224,8 @@ They all live in the same folder (`platform::config_dir_in_use`):
 | `wallpapers/` | the user | created when first listed |
 
 Location: next to the executable if a `games.json` exists there (portable mode); otherwise
-`%APPDATA%\LiteLauncher` on Windows or `$XDG_CONFIG_HOME/litelauncher` (usually
-`~/.config/litelauncher`) on Linux. `LITELAUNCHER_CONFIG` points to another `games.json`.
+`%APPDATA%\WinGame` on Windows or `$XDG_CONFIG_HOME/wingame` (usually
+`~/.config/wingame`) on Linux. `LITELAUNCHER_CONFIG` points to another `games.json`.
 
 ## OS-specific code
 
@@ -237,7 +237,7 @@ a twin on the other with the same signature. Those used by only one OS carry
 ## SteamOS and Game Mode
 
 In Game Mode the screen is managed by gamescope and only shows what Steam launches, so
-LiteLauncher is installed as a non-Steam game (no Decky plugin: a process started from a plugin
+WinGame is installed as a non-Steam game (no Decky plugin: a process started from a plugin
 would not be visible). `platform::game_mode()` recognizes any gamescope session (SteamOS,
 Bazzite, ChimeraOS) by `XDG_CURRENT_DESKTOP=gamescope` or `GAMESCOPE_WAYLAND_DISPLAY`;
 `LITELAUNCHER_GAMEMODE=1` / `0` forces it. The logic lives in `game_mode_from`, which takes the
@@ -245,4 +245,4 @@ variable reader so it can be tested.
 
 There Steam is the session: nothing may close or restart it. Anything that depends on Game Mode
 checks `game_mode()` (today only `stores::detect`). Still to be tested on a Deck: how Steam games
-launched from the LiteLauncher shortcut behave, and SDL focus events under gamescope.
+launched from the WinGame shortcut behave, and SDL focus events under gamescope.

@@ -1,4 +1,4 @@
-//! LiteLauncher's own record of when each game was launched (`state.json`, next to `games.json`).
+//! WinGame's own record of when each game was launched (`state.json`, next to `games.json`).
 //! Powers "Continue playing" even when the platform does not report the date (Epic, manual).
 
 use serde_json::{json, Value};

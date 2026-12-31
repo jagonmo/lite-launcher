@@ -464,7 +464,7 @@ pub struct App {
     pub screen: Screen,
     stores: Vec<Store>,
     store_run: Vec<bool>,
-    /// LiteLauncher started Steam to launch a game (so it may close it afterwards).
+    /// WinGame started Steam to launch a game (so it may close it afterwards).
     steam_launched: bool,
     /// The user opened Steam from the store icon: never close it automatically.
     steam_user: bool,
@@ -1502,7 +1502,7 @@ impl App {
         crate::platform::trim_memory();
     }
 
-    /// Back in the foreground: reload what `release_memory` dropped and, if LiteLauncher started
+    /// Back in the foreground: reload what `release_memory` dropped and, if WinGame started
     /// Steam for a game that has ended, close Steam.
     pub fn focus_regained(&mut self) {
         self.focused = true;
@@ -2685,7 +2685,7 @@ impl App {
         );
         // Name.
         let pw = ease_out((t - 1.05) / 0.45);
-        let name = "LiteLauncher";
+        let name = "WinGame";
         let (tw, _) = self.text_size(name, 46.0 * sc, true);
         let ty = cy + 150.0 * sc + 14.0 * sc * (1.0 - pw) - 40.0 * sc * out;
         self.draw_text(

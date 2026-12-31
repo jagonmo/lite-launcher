@@ -120,8 +120,8 @@ time, it must go through `App::next_wake`.
 
 1. `cargo test --release` and `cargo build --release` on `windows-latest` and `ubuntu-22.04`
    (old glibc so the binary runs on more distros, including SteamOS).
-2. Uploads the `LiteLauncher-windows-x64` (`LiteLauncher.exe`) and `LiteLauncher-linux-x64`
-   (`LiteLauncher-linux-x64.tar.gz`) artifacts.
+2. Uploads the `WinGame-windows-x64` (`WinGame.exe`) and `WinGame-linux-x64`
+   (`WinGame-linux-x64.tar.gz`) artifacts.
 3. On a `v*` tag it also publishes a Release with those files and generated notes.
 
 To publish a version, create a `v*` tag on `main` (from the GitHub web UI when drafting a release,

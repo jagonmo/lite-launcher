@@ -64,7 +64,7 @@ pub struct Game {
 }
 
 /// Every source, sorted by name. "Played" dates combine what the platform
-/// reports with what LiteLauncher recorded when launching.
+/// reports with what WinGame recorded when launching.
 pub fn scan_all() -> Vec<Game> {
     let mut all = steam::scan(&crate::platform::steam_roots());
     all.extend(epic::scan());
