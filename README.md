@@ -59,9 +59,9 @@ On a touch screen, tap a game to open it, drag a row sideways or the page up and
 ## Quick panel
 
 View / Select (Tab on a keyboard, or a tap on the clock and status icons) opens a panel with
-volume, screen brightness, Wi-Fi, Bluetooth, sleep, restart and shut down. Left and right move
-the sliders; A on volume mutes. Restart and shut down ask for a second press. Volume,
-brightness and the radios work on Windows; on Linux only the power actions do.
+volume, audio output, screen brightness, Wi-Fi, Bluetooth, sleep, restart and shut down. Left and right move
+the sliders and switch the audio output; A on volume mutes. Restart and shut down ask for a second press. Volume,
+the audio output, brightness and the radios work on Windows; on Linux only the power actions do.
 
 ## Favorites
 
