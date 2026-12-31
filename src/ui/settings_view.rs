@@ -32,6 +32,7 @@ pub(super) enum Item {
     Clock,
     Stores,
     CloseSteam,
+    ConsoleStart,
     WallPick,
     WallSync,
     WallFolder,
@@ -53,6 +54,7 @@ pub(super) fn items(sec: usize) -> Vec<Item> {
             // Closing Steam after playing only exists on Windows (on SteamOS Steam is the session).
             if cfg!(windows) {
                 v.push(Item::CloseSteam);
+                v.push(Item::ConsoleStart);
             }
             v
         }
@@ -145,6 +147,7 @@ impl App {
             Item::Clock => self.settings.clock_24h = dir < 0,
             Item::Stores => self.settings.show_stores = dir > 0,
             Item::CloseSteam => self.settings.close_steam = dir > 0,
+            Item::ConsoleStart => self.settings.console_on_start = dir > 0,
             Item::WallPick => {
                 self.cycle_wallpaper(dir);
                 return true;
@@ -199,6 +202,7 @@ impl App {
             Item::Clock => self.settings.clock_24h = !self.settings.clock_24h,
             Item::Stores => self.settings.show_stores = !self.settings.show_stores,
             Item::CloseSteam => self.settings.close_steam = !self.settings.close_steam,
+            Item::ConsoleStart => self.settings.console_on_start = !self.settings.console_on_start,
             Item::WallPick => return self.cycle_wallpaper(1),
             Item::WallSync => {
                 self.set_sync(!self.settings.accent_sync);
@@ -426,11 +430,16 @@ impl App {
             match it {
                 Item::Accent => self.draw_accent_row(lx, y, row_w, sc, p),
                 Item::Hue => self.draw_hue_row(lx, y, row_w, sc, p),
-                Item::BootAnim | Item::BootSound | Item::Stores | Item::CloseSteam => {
+                Item::BootAnim
+                | Item::BootSound
+                | Item::Stores
+                | Item::CloseSteam
+                | Item::ConsoleStart => {
                     let (label, on) = match it {
                         Item::BootAnim => (s.boot_anim, self.settings.boot_animation),
                         Item::BootSound => (s.boot_sound, self.settings.boot_sound),
                         Item::CloseSteam => (s.close_steam, self.settings.close_steam),
+                        Item::ConsoleStart => (s.console_on_start, self.settings.console_on_start),
                         _ => (s.stores, self.settings.show_stores),
                     };
                     let (_, th) = self.text_size(label, 28.0 * sc, false);

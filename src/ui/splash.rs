@@ -1,0 +1,164 @@
+//! Full-screen "cartridge" shown while a game starts: its cover slides into a slot.
+
+use super::*;
+
+/// How long the cartridge takes to go in.
+const INSERT: f32 = 0.75;
+/// Give up waiting for the game to take the screen.
+const TIMEOUT: Duration = Duration::from_secs(12);
+/// A return sooner than this is the game still starting, so its screen mode is kept.
+const MIN_PLAY: Duration = Duration::from_secs(15);
+
+pub(super) struct Splash {
+    game: usize,
+    since: Instant,
+    clicked: bool,
+}
+
+/// How far in the cartridge is (0 to 1) at `t` seconds: falls fast, then settles.
+fn inserted(t: f32) -> f32 {
+    let x = (t / INSERT).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+impl App {
+    /// Called after a game was launched: shows the cartridge and sets the screen for games.
+    pub(super) fn game_started(&mut self, game: usize) {
+        self.splash = Some(Splash {
+            game,
+            since: Instant::now(),
+            clicked: false,
+        });
+        if self.apply_game_display() {
+            self.display_changed = Some(Instant::now());
+        }
+        self.dirty = true;
+    }
+
+    /// Back in the launcher: no splash, and the screen goes back to normal after playing.
+    pub(super) fn game_over(&mut self) {
+        self.splash = None;
+        if self
+            .display_changed
+            .is_some_and(|t| t.elapsed() >= MIN_PLAY)
+        {
+            self.display_changed = None;
+            self.restore_display();
+        }
+    }
+
+    pub(super) fn close_splash(&mut self) -> bool {
+        let open = self.splash.take().is_some();
+        self.dirty |= open;
+        open
+    }
+
+    pub(super) fn splash_wake(&self) -> Option<Instant> {
+        self.splash.as_ref().map(|s| s.since + TIMEOUT)
+    }
+
+    pub(super) fn poll_splash(&mut self) {
+        if self.splash_wake().is_some_and(|t| Instant::now() >= t) {
+            self.close_splash();
+        }
+    }
+
+    /// For `--screenshot --splash`.
+    pub fn test_open_splash(&mut self) {
+        if !self.games.is_empty() {
+            self.splash = Some(Splash {
+                game: self.recents.first().copied().unwrap_or(0),
+                since: Instant::now() - Duration::from_secs(2),
+                clicked: true,
+            });
+        }
+    }
+
+    pub(super) fn draw_splash(&mut self, l: &Lay) {
+        let Some(sp) = self.splash.as_mut() else {
+            return;
+        };
+        let t = sp.since.elapsed().as_secs_f32();
+        let click = !sp.clicked && t >= INSERT;
+        sp.clicked |= click;
+        let game = sp.game;
+        if game >= self.games.len() {
+            return;
+        }
+        if click && self.settings.boot_sound {
+            if let (Some(audio), Some(wav)) = (&self.audio, sound::parse_wav(sound::HEARTBEAT)) {
+                self.playing = sound::play(audio, &wav);
+            }
+        }
+        if t < INSERT {
+            self.animating = true;
+            self.anim_reason = "splash";
+        }
+        let sc = l.sc;
+        let acc = self.settings.accent;
+        fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, BG, 1.0);
+
+        // The cartridge: a shell with a grip notch and the cover as its label.
+        let (cw, ch) = ((380.0 * sc).round(), (540.0 * sc).round());
+        let cx = ((l.w - cw) / 2.0).round();
+        let slot = (l.h * 0.70).round();
+        let rest = slot - ch * 0.82;
+        let y = (rest - 320.0 * sc * (1.0 - inserted(t))).round();
+        // Whatever is below the slot is inside it.
+        self.canvas
+            .set_clip_rect(Rect::new(0, 0, l.w as u32, slot as u32));
+        let shell = self.shape(format!("rr:{cw:.0}x{ch:.0}:cart"), || {
+            gfx::round_rect(cw as u32, ch as u32, 30.0 * sc)
+        });
+        self.draw_shape(&shell, cx, y, cw, ch, 1.0, (52, 58, 76));
+        fill(
+            &mut self.canvas,
+            cx + cw * 0.3,
+            y + 20.0 * sc,
+            cw * 0.4,
+            10.0 * sc,
+            (30, 34, 46),
+            1.0,
+        );
+        let (lw, lh) = ((cw - 48.0 * sc).round(), (ch - 110.0 * sc).round());
+        let (lx, ly) = (cx + 24.0 * sc, y + 52.0 * sc);
+        let cover = self.art(Kind::Cover, game, lw, lh, 16.0 * sc);
+        if let Some(tex) = self.arts.get_mut(&cover) {
+            blit(&mut self.canvas, tex, lx, ly, lw, lh, 1.0, (255, 255, 255));
+        }
+        self.canvas.set_clip_rect(None);
+
+        // The slot it goes into, lit once the cartridge is seated.
+        let (sw, sh) = (cw + 90.0 * sc, 26.0 * sc);
+        let sx = (l.w - sw) / 2.0;
+        fill(&mut self.canvas, sx, slot, sw, sh, (30, 34, 46), 1.0);
+        let lit = clamp01((t - INSERT) / 0.01);
+        fill(&mut self.canvas, sx, slot, sw, 4.0 * sc, acc, lit);
+
+        let name = i18n::fill(self.s.launching, &self.games[game].name);
+        let name = self.fit(&name, 40.0 * sc, l.w - 2.0 * l.m);
+        let (tw, _) = self.text_size(&name, 40.0 * sc, false);
+        self.draw_text(
+            &name,
+            40.0 * sc,
+            false,
+            None,
+            (l.w - tw) / 2.0,
+            slot + 90.0 * sc,
+            WHITE,
+            1.0,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cartridge_goes_in_and_stays() {
+        assert_eq!(inserted(0.0), 0.0);
+        assert!(inserted(INSERT / 2.0) > 0.4);
+        assert_eq!(inserted(INSERT * 3.0), 1.0);
+    }
+}

@@ -630,6 +630,9 @@ fn main() {
     } else {
         app.rescan(); // the scan runs while the boot animation plays
     }
+    if !windowed && !has("--demo") && !has("--screenshot") {
+        app.enter_console_on_start();
+    }
 
     // --screenshot <file.bmp> [--at <sec>] [--focus feature|side:N|row:R:C]: one frame and exit.
     if let Some(out) = arg_after(&args, "--screenshot").cloned() {
@@ -688,6 +691,9 @@ fn main() {
                 Some("keyboard") => app.test_open_wifi(true),
                 _ => {}
             }
+        }
+        if has("--splash") {
+            app.test_open_splash();
         }
         // --menu: game menu of the focused card; --arrange: arrange-favorites mode.
         if has("--menu") {
