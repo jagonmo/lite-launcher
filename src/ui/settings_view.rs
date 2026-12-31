@@ -799,7 +799,7 @@ mod tests {
 
     #[test]
     fn sections() {
-        assert_eq!(items(0).len(), if cfg!(windows) { 7 } else { 6 });
+        assert_eq!(items(0).len(), if cfg!(windows) { 8 } else { 6 });
         assert_eq!(items(1).len(), 3);
         assert_eq!(items(2).len(), 1);
         assert_eq!(items(3).len(), 3);
