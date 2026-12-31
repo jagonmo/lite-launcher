@@ -78,6 +78,15 @@ copy images to the `wallpapers` folder (next to `settings.json`; Settings → Wa
   animated WebP, for example: `ffmpeg -i wallpaper.mp4 -vf "fps=24,scale=1280:-1" -loop 0 wallpaper.webp`.
 - "Accent color from wallpaper" takes the main hue of the image; picking a color by hand turns it off.
 
+## Missing art
+
+The first time you launch a game that has no cover (Epic, Xbox, games added by hand…),
+LiteLauncher searches the Steam store for a game with **exactly the same name** and saves its
+art in the `art` folder next to `games.json`. Only the game's name is sent. It needs `curl`
+(included in Windows 10/11 and SteamOS). Games that are not on Steam keep the drawn fallback,
+and entries with platform `App` are never searched. Delete a game's folder in `art` to search
+for it again.
+
 ## Steam without a window
 
 On Windows, Steam games are launched with `steam.exe -silent -applaunch <id>`: if Steam was not

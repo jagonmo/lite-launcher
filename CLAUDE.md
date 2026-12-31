@@ -70,6 +70,7 @@ src/library/           Game sources: mod.rs (Game, Launch, Art, scan_all, launch
                        (Windows), heroic.rs (Linux), custom.rs (games.json), vdf.rs
 src/stores.rs          Store shortcuts in the top bar (open/close/running/icon)
 src/wallpaper.rs       wallpapers/ folder: static + animated (GIF/WebP), accent from image
+src/artfetch.rs        Downloads art for games without it (Steam store search, via curl)
 src/art.rs             Background worker threads: decode → crop → round → RGBA
 src/gfx.rs             CPU image ops (rounded rects, shadows, blur, HSV, hex parsing)
 src/text.rs            fontdue rasterizer with system fonts
