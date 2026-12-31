@@ -2,6 +2,7 @@
 //! Wi-Fi, Bluetooth and power, without leaving the launcher.
 
 use super::*;
+use crate::asus;
 use crate::controls::{self, Cmd, Mode, Output, State};
 use crate::metrics::{self, CpuTimes, Sample};
 
@@ -17,6 +18,7 @@ enum Row {
     Volume,
     Output,
     Brightness,
+    Performance,
     Resolution,
     Fps,
     Wifi,
@@ -26,10 +28,11 @@ enum Row {
     Reference,
 }
 
-const ROWS: [Row; 10] = [
+const ROWS: [Row; 11] = [
     Row::Volume,
     Row::Output,
     Row::Brightness,
+    Row::Performance,
     Row::Resolution,
     Row::Fps,
     Row::Wifi,
@@ -132,8 +135,12 @@ impl App {
         }
     }
 
-    /// Full-screen start with "start in console mode" on: close the desktop.
-    pub fn enter_console_on_start(&mut self) {
+    /// Full-screen start: apply the chosen performance mode and, with "start in console
+    /// mode" on, close the desktop.
+    pub fn apply_on_start(&mut self) {
+        if let Some(mode) = self.settings.performance {
+            self.send_control(Cmd::Performance(mode));
+        }
         if self.settings.console_on_start {
             self.send_control(Cmd::Console(true));
         }
@@ -169,6 +176,7 @@ impl App {
             }),
             console: Some(false),
             fps_limit: Some(true),
+            performance: Some(true),
         };
     }
 
@@ -246,6 +254,7 @@ impl App {
                 let up = d == Dir::Right;
                 match row {
                     Row::Output => self.switch_output(up),
+                    Row::Performance => self.pick_performance(up),
                     Row::Resolution | Row::Fps => self.pick_mode(row, up),
                     Row::Power => {
                         p.power = cycle(p.power, POWER.len(), up);
@@ -271,6 +280,27 @@ impl App {
             }
         }
         p.armed = false;
+        self.dirty = true;
+    }
+
+    /// Chooses the performance mode; the first choice leaves the system's alone.
+    fn pick_performance(&mut self, forward: bool) {
+        if self.controls.performance == Some(false) {
+            return;
+        }
+        let i = self
+            .settings
+            .performance
+            .and_then(|m| asus::MODES.iter().position(|&o| o == m))
+            .map_or(0, |i| i + 1);
+        let i = cycle(i, asus::MODES.len() + 1, forward);
+        self.settings.performance = i.checked_sub(1).map(|i| asus::MODES[i]);
+        if let Some(mode) = self.settings.performance {
+            self.send_control(Cmd::Performance(mode));
+        }
+        if let Err(e) = crate::settings::save(&self.settings) {
+            self.set_status(e);
+        }
         self.dirty = true;
     }
 
@@ -417,6 +447,7 @@ impl App {
             }
             Row::Reference => self.save_reference(),
             Row::Resolution | Row::Fps => self.pick_mode(row, true),
+            Row::Performance => self.pick_performance(true),
             Row::Console => match self.controls.console {
                 // In console mode this leaves for the desktop, out of the way.
                 Some(true) => {
@@ -485,7 +516,11 @@ impl App {
         }
         let Some(&row) = ROWS.get(i) else { return };
         // Touch has no left and right: tapping the value changes it, the name applies it.
-        if matches!(row, Row::Resolution | Row::Fps | Row::Power) && at >= 0.55 {
+        if matches!(
+            row,
+            Row::Performance | Row::Resolution | Row::Fps | Row::Power
+        ) && at >= 0.55
+        {
             return self.panel_step(Dir::Right);
         }
         let level = match row {
@@ -515,6 +550,7 @@ impl App {
             Row::Volume
             | Row::Output
             | Row::Brightness
+            | Row::Performance
             | Row::Resolution
             | Row::Fps
             | Row::Power => Some(self.s.change),
@@ -580,7 +616,7 @@ impl App {
         );
 
         let mut y = 126.0 * sc;
-        let (rh, rx, rw) = (64.0 * sc, x0 + pad - 16.0 * sc, w - 2.0 * pad + 32.0 * sc);
+        let (rh, rx, rw) = (58.0 * sc, x0 + pad - 16.0 * sc, w - 2.0 * pad + 32.0 * sc);
         for (i, row) in ROWS.into_iter().enumerate() {
             if row == Row::Console || row == Row::Reference {
                 y += 10.0 * sc;
@@ -605,6 +641,7 @@ impl App {
                 Row::Brightness => (s.brightness, st.brightness),
                 Row::Wifi => ("Wi-Fi  ›", None),
                 Row::Bluetooth => ("Bluetooth  ›", None),
+                Row::Performance => (s.performance, None),
                 Row::Resolution => (s.resolution, None),
                 Row::Fps => (s.fps_limit, None),
                 Row::Console | Row::Power if armed && i == sel => (s.press_again, None),
@@ -617,6 +654,13 @@ impl App {
             let ty = y + (rh - th) / 2.0;
             self.draw_text(label, 30.0 * sc, on, None, rx + 24.0 * sc, ty, WHITE, 1.0);
             let value = match row {
+                Row::Performance => Some(match self.settings.performance {
+                    _ if st.performance == Some(false) => s.not_available.to_string(),
+                    Some(asus::Mode::Silent) => format!("‹ {} ›", s.silent),
+                    Some(asus::Mode::Balanced) => format!("‹ {} ›", s.balanced),
+                    Some(asus::Mode::Turbo) => "‹ Turbo ›".into(),
+                    None => format!("‹ {} ›", s.unchanged),
+                }),
                 Row::Resolution => Some(match self.settings.game_resolution {
                     Some((w, h)) => format!("‹ {w}×{h} ›"),
                     None => format!("‹ {} ›", s.native),
