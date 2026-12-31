@@ -451,8 +451,9 @@ pub struct App {
     steam_user: bool,
     /// Result of the "is the game over?" check that closes Steam.
     steam_close_ch: (Sender<bool>, Receiver<bool>),
-    /// Ids of games whose art has just been downloaded.
-    art_ch: (Sender<String>, Receiver<String>),
+    /// Ids of games whose art has just been downloaded; `None` when the downloads finish.
+    art_ch: (Sender<Option<String>>, Receiver<Option<String>>),
+    fetching_art: bool,
     store_ch: (Sender<Vec<bool>>, Receiver<Vec<bool>>),
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Settings: selected section and focused option (`None` = the section list).
@@ -564,6 +565,7 @@ impl App {
             steam_user: false,
             steam_close_ch: std::sync::mpsc::channel(),
             art_ch: std::sync::mpsc::channel(),
+            fetching_art: false,
             store_ch: std::sync::mpsc::channel(),
             wake: None,
             set_sec: 0,
@@ -668,6 +670,7 @@ impl App {
             self.focus = Some(Focus::Store(i));
         }
         self.dirty = true;
+        self.fetch_missing_art();
     }
 
     // ---------------------------------------------------------------- wallpaper
@@ -1346,7 +1349,6 @@ impl App {
             self.steam_launched = true;
         }
         let tpl = if library::launch(&g) {
-            self.fetch_art(&g);
             self.s.launching
         } else {
             self.s.failed
@@ -1354,21 +1356,38 @@ impl App {
         self.set_status(i18n::fill(tpl, &g.name));
     }
 
-    /// First launch of a game without art: look for it on a thread.
-    fn fetch_art(&mut self, g: &Game) {
-        let root = crate::artfetch::root();
-        if !crate::artfetch::wanted(g, &root) {
+    /// Downloads the art that games are missing, one game at a time, on a thread.
+    fn fetch_missing_art(&mut self) {
+        if self.fetching_art {
             return;
         }
-        let (id, name) = (g.id.clone(), g.name.clone());
+        let root = crate::artfetch::root();
+        let todo: Vec<(String, String)> = self
+            .games
+            .iter()
+            .filter(|g| crate::artfetch::wanted(g, &root))
+            .map(|g| (g.id.clone(), g.name.clone()))
+            .collect();
+        if todo.is_empty() {
+            return;
+        }
+        self.fetching_art = true;
         let tx = self.art_ch.0.clone();
         let wake = self.wake.clone();
         std::thread::spawn(move || {
-            if crate::artfetch::fetch(&id, &name, &root) && tx.send(id).is_ok() {
-                if let Some(w) = &wake {
-                    w();
+            let notify = |m: Option<String>| {
+                if tx.send(m).is_ok() {
+                    if let Some(w) = &wake {
+                        w();
+                    }
+                }
+            };
+            for (id, name) in todo {
+                if crate::artfetch::fetch(&id, &name, &root) {
+                    notify(Some(id));
                 }
             }
+            notify(None);
         });
     }
 
@@ -1494,7 +1513,11 @@ impl App {
             }
             self.dirty = true;
         }
-        while let Ok(id) = self.art_ch.1.try_recv() {
+        while let Ok(msg) = self.art_ch.1.try_recv() {
+            let Some(id) = msg else {
+                self.fetching_art = false;
+                continue;
+            };
             // Forget the placeholders drawn for this game and read the new files.
             let part = format!(":{id}:");
             self.arts.retain(|k, _| !k.contains(&part));

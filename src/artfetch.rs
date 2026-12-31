@@ -39,6 +39,7 @@ pub fn apply(games: &mut [Game], root: &Path) {
 pub fn wanted(g: &Game, root: &Path) -> bool {
     (g.art.cover.is_none() || g.art.hero.is_none())
         && g.platform != "App"
+        && !g.id.starts_with("demo:")
         && !game_dir(root, &g.id).exists()
 }
 
