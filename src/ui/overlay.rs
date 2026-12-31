@@ -9,6 +9,15 @@ pub(super) struct Overlay {
     pub(super) sc: f32,
     /// The window that had the screen.
     game: usize,
+    /// The game had the screen to itself and was minimized to make room.
+    minimized: bool,
+}
+
+/// How the last attempt to show the panel over a game went, for the diagnostics line.
+#[derive(Clone, Copy)]
+pub(super) struct Attempt {
+    pub(super) exclusive: bool,
+    pub(super) in_front: bool,
 }
 
 /// Where the window goes: a card as wide as the panel at the right of the screen.
@@ -35,7 +44,9 @@ impl App {
             }
             match press {
                 Press::Menu if self.overlay.is_some() => self.close_overlay(true),
-                Press::Menu if self.focused => self.toggle_panel(),
+                // Ask the system which window is in front: a missed focus event must not
+                // open the panel behind the game.
+                Press::Menu if os::in_front().unwrap_or(self.focused) => self.toggle_panel(),
                 Press::Menu => self.open_overlay(),
                 Press::Home => {
                     self.close_overlay(false);
@@ -64,9 +75,16 @@ impl App {
         let (sw, sh) = (screen.width(), screen.height());
         let sc = Lay::new(sw as f32, sh as f32, false).sc;
         let (x, y, w, h) = place(sw, sh, sc, panel::PANEL_W);
+        let game = os::foreground();
+        // Nothing can be drawn over exclusive full screen.
+        let exclusive = os::exclusive_full_screen();
+        if exclusive {
+            os::minimize(game);
+        }
         self.overlay = Some(Overlay {
             sc,
-            game: os::foreground(),
+            game,
+            minimized: exclusive,
         });
         // The controller must work even if the system denies the focus.
         sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
@@ -87,10 +105,14 @@ impl App {
         window.restore();
         os::topmost(true);
         window.raise();
-        let game = self.overlay.as_ref().map_or(0, |o| o.game);
+        let attempt = Attempt {
+            exclusive,
+            in_front: os::in_front() == Some(true),
+        };
+        self.overlay_attempt = Some(attempt);
         buttons::note(&format!(
-            "panel over window {game:#x}; in front now: {:#x}",
-            os::foreground()
+            "panel over window {game:#x}: exclusive={exclusive} in_front={}",
+            attempt.in_front
         ));
     }
 
@@ -101,6 +123,9 @@ impl App {
         self.close_panel();
         os::topmost(false);
         if back {
+            if o.minimized {
+                os::restore(o.game);
+            }
             os::activate(o.game);
         }
         let _ = self
@@ -126,10 +151,13 @@ mod os {
     use std::ffi::c_void;
     use std::ptr::null_mut;
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::Shell::{
+        SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible,
-        SetForegroundWindow, SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE,
+        SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_MINIMIZE, SW_RESTORE,
     };
 
     /// Our visible window.
@@ -173,6 +201,35 @@ mod os {
         unsafe { GetForegroundWindow() as usize }
     }
 
+    /// Whether the window in front is one of ours.
+    pub fn in_front() -> Option<bool> {
+        let mut process = 0;
+        // SAFETY: a null or stale window leaves `process` at zero.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
+        // SAFETY: only returns a number.
+        Some(process == unsafe { GetCurrentProcessId() })
+    }
+
+    pub fn exclusive_full_screen() -> bool {
+        let mut state = 0;
+        // SAFETY: `state` is a local the call writes to.
+        let ok = unsafe { SHQueryUserNotificationState(&mut state) } >= 0;
+        ok && state == QUNS_RUNNING_D3D_FULL_SCREEN
+    }
+
+    fn show(window: usize, how: i32) {
+        // SAFETY: stale handles make the call fail.
+        unsafe { ShowWindow(window as *mut c_void, how) };
+    }
+
+    pub fn minimize(window: usize) {
+        show(window, SW_MINIMIZE);
+    }
+
+    pub fn restore(window: usize) {
+        show(window, SW_RESTORE);
+    }
+
     pub fn topmost(on: bool) {
         order(if on { HWND_TOPMOST } else { HWND_NOTOPMOST });
     }
@@ -196,6 +253,14 @@ mod os {
     }
     pub fn topmost(_: bool) {}
     pub fn activate(_: usize) {}
+    pub fn in_front() -> Option<bool> {
+        None
+    }
+    pub fn exclusive_full_screen() -> bool {
+        false
+    }
+    pub fn minimize(_: usize) {}
+    pub fn restore(_: usize) {}
     pub fn behind(_: usize) {}
 }
 

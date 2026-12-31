@@ -451,6 +451,7 @@ pub struct App {
     sound_played: bool,
     splash: Option<splash::Splash>,
     overlay: Option<overlay::Overlay>,
+    overlay_attempt: Option<overlay::Attempt>,
     button_ch: (
         Sender<crate::buttons::Press>,
         Receiver<crate::buttons::Press>,
@@ -597,6 +598,7 @@ impl App {
             sound_played: false,
             splash: None,
             overlay: None,
+            overlay_attempt: None,
             button_ch: std::sync::mpsc::channel(),
             display_changed: None,
             boot_done: false,
