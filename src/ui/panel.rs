@@ -826,6 +826,14 @@ impl App {
             None => s.no_reference.to_string(),
         };
         self.draw_text(&line, 22.0 * sc, false, None, x, y + 36.0 * sc, SOFT, 1.0);
+        let (devices, last) = crate::buttons::seen();
+        let line = format!(
+            "{}: {devices} · {}: {}",
+            s.asus_buttons,
+            s.last_code,
+            last.map_or("—".into(), |c| c.to_string())
+        );
+        self.draw_text(&line, 22.0 * sc, false, None, x, y + 72.0 * sc, SOFT, 1.0);
     }
 }
 

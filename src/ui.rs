@@ -1566,7 +1566,7 @@ impl App {
 
     /// The window lost focus: memory is released if it stays unfocused for `RELEASE_DELAY`.
     pub fn focus_lost(&mut self) {
-        if self.overlay_focus_lost() {
+        if self.overlay_open() {
             return;
         }
         self.focused = false;

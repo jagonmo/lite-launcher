@@ -4,15 +4,11 @@
 use super::*;
 use crate::buttons::{self, Press};
 
-/// Focus changes right after opening come from moving the window itself.
-const SETTLE: Duration = Duration::from_millis(700);
-
 pub(super) struct Overlay {
     /// Scale of the whole screen, as the window no longer tells it.
     pub(super) sc: f32,
     /// The window that had the screen.
     game: usize,
-    since: Instant,
 }
 
 /// Where the window goes: a card as wide as the panel at the right of the screen.
@@ -71,7 +67,6 @@ impl App {
         self.overlay = Some(Overlay {
             sc,
             game: os::foreground(),
-            since: Instant::now(),
         });
         // The controller must work even if the system denies the focus.
         sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
@@ -89,8 +84,14 @@ impl App {
             WindowPos::Positioned(screen.y() + y),
         );
         window.show();
+        window.restore();
         os::topmost(true);
         window.raise();
+        let game = self.overlay.as_ref().map_or(0, |o| o.game);
+        buttons::note(&format!(
+            "panel over window {game:#x}; in front now: {:#x}",
+            os::foreground()
+        ));
     }
 
     /// `back`: hand the screen to the game again.
@@ -113,17 +114,10 @@ impl App {
         }
     }
 
-    /// Focus lost with the overlay open (the game was touched): put the window away.
-    /// Returns whether there is nothing else to do.
-    pub(super) fn overlay_focus_lost(&mut self) -> bool {
-        match &self.overlay {
-            Some(o) if o.since.elapsed() < SETTLE => true,
-            Some(_) => {
-                self.close_overlay(false);
-                false
-            }
-            None => false,
-        }
+    /// Whether the overlay is open. Losing the focus then changes nothing: games often take
+    /// it back at once, and closing on that would hide the panel before it is seen.
+    pub(super) fn overlay_open(&self) -> bool {
+        self.overlay.is_some()
     }
 }
 

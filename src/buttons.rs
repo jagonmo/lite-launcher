@@ -2,7 +2,17 @@
 //! reports and not as controller buttons. A thread blocks reading them, so waiting costs
 //! nothing. Codes as G-Helper (github.com/seerge/g-helper) documents them.
 
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
+
+/// For the panel's diagnostics line: ASUS interfaces listened to and the last code received.
+static DEVICES: AtomicUsize = AtomicUsize::new(0);
+static LAST: AtomicU8 = AtomicU8::new(0);
+
+pub fn seen() -> (usize, Option<u8>) {
+    let last = LAST.load(Ordering::Relaxed);
+    (DEVICES.load(Ordering::Relaxed), (last != 0).then_some(last))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
@@ -34,9 +44,9 @@ fn press(code: u8) -> Option<Press> {
     }
 }
 
-/// Keeps the codes received, to identify buttons that do nothing yet.
+/// Adds a line to `buttons.log`, which stays small.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn record(code: u8) {
+pub fn note(line: &str) {
     use std::io::Write;
     let path = crate::platform::config_dir_in_use().join("buttons.log");
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 4096) {
@@ -47,7 +57,7 @@ fn record(code: u8) {
         .append(true)
         .open(path)
     {
-        let _ = writeln!(f, "{code}");
+        let _ = writeln!(f, "{line}");
     }
 }
 
@@ -55,12 +65,16 @@ fn record(code: u8) {
 pub fn spawn(tx: Sender<Press>, wake: impl Fn() + Send + Sync + 'static) {
     let wake = std::sync::Arc::new(wake);
     std::thread::spawn(move || {
-        for device in os::open_all() {
+        let devices = os::open_all();
+        DEVICES.store(devices.len(), Ordering::Relaxed);
+        note(&format!("listening to {} ASUS interfaces", devices.len()));
+        for device in devices {
             let (tx, wake) = (tx.clone(), wake.clone());
             std::thread::spawn(move || {
                 os::read(device, |report| {
                     let Some(c) = code(report) else { return true };
-                    record(c);
+                    LAST.store(c, Ordering::Relaxed);
+                    note(&format!("button code {c}"));
                     match press(c) {
                         Some(p) => tx.send(p).map(|()| wake()).is_ok(),
                         None => true,
