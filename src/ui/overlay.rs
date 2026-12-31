@@ -16,7 +16,7 @@ pub(super) struct Overlay {
 /// How the last attempt to show the panel over a game went, for the diagnostics line.
 #[derive(Clone, Copy)]
 pub(super) struct Attempt {
-    pub(super) exclusive: bool,
+    pub(super) minimized: bool,
     pub(super) in_front: bool,
 }
 
@@ -104,14 +104,27 @@ impl App {
         window.show();
         window.restore();
         os::topmost(true);
+        // Windows only lets the process that had the last input take the foreground.
+        os::claim_foreground();
         window.raise();
+        let mut minimized = exclusive;
+        if os::in_front() == Some(false) {
+            // Still behind: move the game out of the way.
+            os::minimize(game);
+            minimized = true;
+            os::claim_foreground();
+            window.raise();
+        }
+        if let Some(o) = self.overlay.as_mut() {
+            o.minimized = minimized;
+        }
         let attempt = Attempt {
-            exclusive,
-            in_front: os::in_front() == Some(true),
+            minimized,
+            in_front: os::in_front() != Some(false),
         };
         self.overlay_attempt = Some(attempt);
         buttons::note(&format!(
-            "panel over window {game:#x}: exclusive={exclusive} in_front={}",
+            "panel over window {game:#x}: exclusive={exclusive} minimized={minimized} in_front={}",
             attempt.in_front
         ));
     }
@@ -151,6 +164,7 @@ mod os {
     use std::ffi::c_void;
     use std::ptr::null_mut;
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_MENU};
     use windows_sys::Win32::UI::Shell::{
         SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN,
     };
@@ -210,6 +224,15 @@ mod os {
         Some(process == unsafe { GetCurrentProcessId() })
     }
 
+    /// Taps Alt, which counts as input from this process.
+    pub fn claim_foreground() {
+        // SAFETY: synthesizes a key press and its release.
+        unsafe {
+            keybd_event(VK_MENU as u8, 0, 0, 0);
+            keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
+        }
+    }
+
     pub fn exclusive_full_screen() -> bool {
         let mut state = 0;
         // SAFETY: `state` is a local the call writes to.
@@ -260,6 +283,7 @@ mod os {
         false
     }
     pub fn minimize(_: usize) {}
+    pub fn claim_foreground() {}
     pub fn restore(_: usize) {}
     pub fn behind(_: usize) {}
 }
