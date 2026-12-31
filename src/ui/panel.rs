@@ -5,6 +5,8 @@ use super::*;
 use crate::controls::{self, Cmd, Mode, Output, State};
 use crate::metrics::{self, CpuTimes, Sample};
 
+/// Frame rates games can be limited to.
+const FPS: [u32; 6] = [30, 45, 60, 75, 90, 120];
 const PANEL_W: f32 = 640.0;
 const PANEL_BG: Rgb = (18, 20, 28);
 
@@ -14,7 +16,7 @@ enum Row {
     Output,
     Brightness,
     Resolution,
-    Refresh,
+    Fps,
     Wifi,
     Bluetooth,
     Console,
@@ -27,7 +29,7 @@ const ROWS: [Row; 10] = [
     Row::Output,
     Row::Brightness,
     Row::Resolution,
-    Row::Refresh,
+    Row::Fps,
     Row::Wifi,
     Row::Bluetooth,
     Row::Console,
@@ -159,6 +161,7 @@ impl App {
                 hz: 120,
             }),
             console: Some(false),
+            fps_limit: Some(true),
         };
     }
 
@@ -233,7 +236,7 @@ impl App {
                 let up = d == Dir::Right;
                 match row {
                     Row::Output => self.switch_output(up),
-                    Row::Resolution | Row::Refresh => self.pick_mode(row, up),
+                    Row::Resolution | Row::Fps => self.pick_mode(row, up),
                     Row::Power => {
                         p.power = cycle(p.power, POWER.len(), up);
                         p.armed = false;
@@ -272,17 +275,16 @@ impl App {
             let i = cycle(i, all.len() + 1, forward);
             self.settings.game_resolution = i.checked_sub(1).map(|i| all[i]);
         } else {
-            let now = self.controls.mode.map(|m| (m.width, m.height));
-            let all = size
-                .or(now)
-                .map_or(Vec::new(), |s| controls::rates(modes, s));
+            if self.controls.fps_limit == Some(false) {
+                return;
+            }
             let i = self
                 .settings
-                .game_refresh
-                .and_then(|h| all.iter().position(|&r| r == h))
+                .game_fps
+                .and_then(|f| FPS.iter().position(|&r| r == f))
                 .map_or(0, |i| i + 1);
-            let i = cycle(i, all.len() + 1, forward);
-            self.settings.game_refresh = i.checked_sub(1).map(|i| all[i]);
+            let i = cycle(i, FPS.len() + 1, forward);
+            self.settings.game_fps = i.checked_sub(1).map(|i| FPS[i]);
         }
         if let Err(e) = crate::settings::save(&self.settings) {
             self.set_status(e);
@@ -292,10 +294,10 @@ impl App {
 
     /// Switches the screen to what games should use, if anything was chosen.
     pub(super) fn apply_game_display(&mut self) -> bool {
-        let (size, hz) = (self.settings.game_resolution, self.settings.game_refresh);
-        let any = size.is_some() || hz.is_some();
+        let (size, fps) = (self.settings.game_resolution, self.settings.game_fps);
+        let any = size.is_some() || fps.is_some();
         if any {
-            self.send_control(Cmd::GameDisplay { size, hz });
+            self.send_control(Cmd::GameDisplay { size, fps });
         }
         any
     }
@@ -388,7 +390,7 @@ impl App {
                 }
             }
             Row::Reference => self.save_reference(),
-            Row::Resolution | Row::Refresh => self.pick_mode(row, true),
+            Row::Resolution | Row::Fps => self.pick_mode(row, true),
             Row::Console => match self.controls.console {
                 // In console mode this leaves for the desktop, out of the way.
                 Some(true) => {
@@ -448,7 +450,7 @@ impl App {
         }
         let Some(&row) = ROWS.get(i) else { return };
         // Touch has no left and right: tapping the value changes it, the name applies it.
-        if matches!(row, Row::Resolution | Row::Refresh | Row::Power) && at >= 0.55 {
+        if matches!(row, Row::Resolution | Row::Fps | Row::Power) && at >= 0.55 {
             return self.panel_step(Dir::Right);
         }
         let level = match row {
@@ -463,6 +465,24 @@ impl App {
                 self.set_level(row, v.max(min));
             }
             _ => self.panel_confirm(),
+        }
+    }
+
+    /// What left and right do on the selected row, for the footer.
+    pub(super) fn panel_adjust_label(&self) -> Option<&'static str> {
+        let p = self.panel.as_ref()?;
+        if self.wifi.is_some() || self.mouse_away {
+            return None;
+        }
+        match ROWS[p.sel] {
+            Row::Wifi => Some(self.s.networks),
+            Row::Volume
+            | Row::Output
+            | Row::Brightness
+            | Row::Resolution
+            | Row::Fps
+            | Row::Power => Some(self.s.change),
+            _ => None,
         }
     }
 
@@ -527,7 +547,7 @@ impl App {
                 Row::Wifi => ("Wi-Fi  ›", None),
                 Row::Bluetooth => ("Bluetooth", None),
                 Row::Resolution => (s.resolution, None),
-                Row::Refresh => (s.refresh_rate, None),
+                Row::Fps => (s.fps_limit, None),
                 Row::Console | Row::Power if armed && i == sel => (s.press_again, None),
                 Row::Console if st.console == Some(false) => (s.console_mode, None),
                 Row::Console => (s.desktop_mode, None),
@@ -542,9 +562,10 @@ impl App {
                     Some((w, h)) => format!("‹ {w}×{h} ›"),
                     None => format!("‹ {} ›", s.native),
                 }),
-                Row::Refresh => Some(match self.settings.game_refresh {
-                    Some(hz) => format!("‹ {hz} Hz ›"),
-                    None => format!("‹ {} ›", s.native),
+                Row::Fps => Some(match self.settings.game_fps {
+                    _ if st.fps_limit == Some(false) => s.not_available.to_string(),
+                    Some(fps) => format!("‹ {fps} FPS ›"),
+                    None => format!("‹ {} ›", s.no_limit),
                 }),
                 Row::Power => {
                     let name = match POWER[power] {

@@ -324,6 +324,8 @@ pub enum Btn {
     Panel,
     /// X on Xbox, □ on PlayStation, Y on Nintendo: close a store.
     Close,
+    /// Left and right: the selected entry has more than one value.
+    Adjust,
 }
 
 /// Visible screen.
@@ -1392,6 +1394,7 @@ impl App {
             Btn::Menu => self.toggle_settings(),
             Btn::Panel => self.toggle_panel(),
             Btn::Close => self.secondary(),
+            Btn::Adjust => self.step(Dir::Right),
         }
         self.dirty = true;
     }
@@ -1818,6 +1821,7 @@ impl App {
             (InputKind::Keyboard, Btn::Close) => "X",
             (InputKind::Nintendo, Btn::Close) => "Y",
             (_, Btn::Close) => "X",
+            (_, Btn::Adjust) => "‹ ›",
         }
     }
 
@@ -1859,6 +1863,12 @@ impl App {
         }
         let ck = self.shape(format!("circle:{d:.0}"), || gfx::circle(d as u32));
         self.draw_shape(&ck, x, y, d, d, a, bg);
+        if b == Btn::Adjust {
+            let (tw, th) = self.text_size("‹ ›", d * 0.7, true);
+            let (tx, ty) = (x + (w - tw) / 2.0, y + (d - th) / 2.0);
+            self.draw_text("‹ ›", d * 0.7, true, None, tx, ty, neutral, a);
+            return w;
+        }
         // Menu button (≡) on Xbox, PlayStation and others: three lines.
         if b == Btn::Menu && self.input != InputKind::Nintendo {
             let (lw, lh) = (d * 0.44, (d * 0.07).max(1.5));
@@ -1887,7 +1897,7 @@ impl App {
                 Btn::Refresh => (&mut self.icons.ps_triangle, (60, 200, 160)),
                 Btn::Back | Btn::Menu => (&mut self.icons.ps_circle, (235, 100, 100)),
                 Btn::Close => (&mut self.icons.ps_square, (215, 130, 200)),
-                Btn::Panel => return w, // drawn above
+                Btn::Panel | Btn::Adjust => return w, // drawn above
             };
             let i = d * 0.13;
             blit(
@@ -2608,7 +2618,7 @@ impl App {
         let s = self.s;
         let mut x = l.w - l.m;
         let d = 38.0 * sc;
-        let items: Vec<(Btn, &str)> = match self.screen {
+        let mut items: Vec<(Btn, &str)> = match self.screen {
             Screen::Home if self.menu.is_some() || self.panel.is_some() => {
                 vec![(Btn::Confirm, s.select), (Btn::Back, s.close)]
             }
@@ -2638,6 +2648,9 @@ impl App {
                 (Btn::Back, s.back),
             ],
         };
+        if let Some(label) = self.panel_adjust_label() {
+            items.push((Btn::Adjust, label));
+        }
         // With keyboard/mouse or touch screen, each action is a button that can be pressed.
         let pressable = self.input == InputKind::Keyboard;
         let pad = 14.0 * sc;
