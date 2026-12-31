@@ -715,7 +715,7 @@ impl App {
     }
 
     /// Toggle switch; `right`/`cy` = right edge and vertical center.
-    fn draw_toggle(&mut self, right: f32, cy: f32, on: bool, sc: f32, p: f32) {
+    pub(super) fn draw_toggle(&mut self, right: f32, cy: f32, on: bool, sc: f32, p: f32) {
         let (w, h) = ((84.0 * sc).round(), (46.0 * sc).round());
         let (x, y) = (right - w, cy - h / 2.0);
         let pk = self.shape(format!("pill:{w:.0}x{h:.0}"), || {

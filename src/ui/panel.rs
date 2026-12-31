@@ -397,8 +397,27 @@ impl App {
                 Row::Volume | Row::Brightness => {
                     Some(level.map_or("…".into(), |v| format!("{v}%")))
                 }
-                Row::Wifi => Some(on_off(s, st.wifi)),
-                Row::Bluetooth => Some(on_off(s, st.bt)),
+                // Radios are switches; "…" until the state is known.
+                Row::Wifi | Row::Bluetooth => {
+                    let state = if row == Row::Wifi { st.wifi } else { st.bt };
+                    match state {
+                        Some(v) => {
+                            let right = rx + rw - 24.0 * sc;
+                            if on {
+                                // A dark rim, or the accent switch vanishes in the highlight.
+                                let (w, h) = ((92.0 * sc).round(), (54.0 * sc).round());
+                                let pk = self.shape(format!("pill:{w:.0}x{h:.0}"), || {
+                                    gfx::round_rect(w as u32, h as u32, h / 2.0)
+                                });
+                                let (bx, by) = (right - w + 4.0 * sc, y + (rh - h) / 2.0);
+                                self.draw_shape(&pk, bx, by, w, h, 1.0, PANEL_BG);
+                            }
+                            self.draw_toggle(right, y + rh / 2.0, v, sc, 1.0);
+                            None
+                        }
+                        None => Some("…".into()),
+                    }
+                }
                 _ => None,
             };
             if let Some(v) = level {
@@ -467,14 +486,6 @@ impl App {
             None => s.no_reference.to_string(),
         };
         self.draw_text(&line, 22.0 * sc, false, None, x, y + 36.0 * sc, SOFT, 1.0);
-    }
-}
-
-fn on_off(s: &Strings, v: Option<bool>) -> String {
-    match v {
-        Some(true) => s.on.to_string(),
-        Some(false) => s.off.to_string(),
-        None => "…".into(),
     }
 }
 
