@@ -95,8 +95,8 @@ const BAR: (f32, f32) = (0.40, 0.44);
 
 impl App {
     pub fn toggle_panel(&mut self) {
-        if self.panel.take().is_some() {
-            self.dirty = true;
+        if self.panel.is_some() {
+            self.close_panel();
             return;
         }
         if self.screen != Screen::Home || self.arranging.is_some() || self.booting() {
@@ -110,6 +110,7 @@ impl App {
     }
 
     pub(super) fn close_panel(&mut self) {
+        self.wifi = None;
         if self.panel.take().is_some() {
             self.dirty = true;
         }
@@ -191,6 +192,9 @@ impl App {
     }
 
     pub(super) fn panel_step(&mut self, d: Dir) {
+        if self.wifi.is_some() {
+            return self.wifi_step(d);
+        }
         let Some(p) = self.panel.as_mut() else { return };
         match d {
             Dir::Up => p.sel = p.sel.saturating_sub(1),
@@ -200,6 +204,7 @@ impl App {
                 let up = d == Dir::Right;
                 match row {
                     Row::Output => self.switch_output(up),
+                    Row::Wifi if up => self.open_wifi(),
                     Row::Volume => {
                         if let Some(v) = self.controls.volume {
                             self.set_level(row, slide(v, up, 5, 0));
@@ -229,8 +234,17 @@ impl App {
         }
     }
 
+    /// The accent box behind the selected entry.
+    pub(super) fn highlight(&mut self, x: f32, y: f32, w: f32, h: f32, sc: f32) {
+        let k = self.shape(format!("rr:{w:.0}x{h:.0}:panel"), || {
+            gfx::round_rect(w as u32, h as u32, 14.0 * sc)
+        });
+        let acc = self.settings.accent;
+        self.draw_shape(&k, x, y, w, h, 1.0, acc);
+    }
+
     /// `text` shortened with an ellipsis until it fits in `max` pixels.
-    fn fit(&mut self, text: &str, px: f32, max: f32) -> String {
+    pub(super) fn fit(&mut self, text: &str, px: f32, max: f32) -> String {
         let mut out = text.to_string();
         let mut chars = text.chars().count();
         while chars > 1 && self.text_size(&out, px, false).0 > max {
@@ -256,6 +270,9 @@ impl App {
     }
 
     pub(super) fn panel_confirm(&mut self) {
+        if self.wifi.is_some() {
+            return self.wifi_confirm();
+        }
         let Some(p) = self.panel.as_mut() else { return };
         let row = ROWS[p.sel];
         let armed = std::mem::replace(&mut p.armed, false);
@@ -302,6 +319,9 @@ impl App {
     }
 
     pub(super) fn panel_hover(&mut self, i: usize) {
+        if self.wifi.is_some() {
+            return self.wifi_hover(i);
+        }
         if let Some(p) = self.panel.as_mut() {
             if p.sel != i && i < ROWS.len() {
                 p.sel = i;
@@ -314,6 +334,13 @@ impl App {
     /// Click or tap on row `i`; `at` is the horizontal position within it (0 to 1).
     pub(super) fn panel_click(&mut self, i: usize, at: f32) {
         self.panel_hover(i);
+        if self.wifi.is_some() {
+            return self.wifi_confirm();
+        }
+        // The switch toggles; the rest of the Wi-Fi row opens the networks.
+        if ROWS.get(i) == Some(&Row::Wifi) && at < 0.8 {
+            return self.open_wifi();
+        }
         let Some(&row) = ROWS.get(i) else { return };
         let level = match row {
             Row::Volume => self.controls.volume.map(|_| 0),
@@ -348,6 +375,9 @@ impl App {
         let w = PANEL_W * sc;
         let x0 = l.w - w * te;
         fill(&mut self.canvas, x0, 0.0, w, l.h, PANEL_BG, 0.97);
+        if self.wifi.is_some() {
+            return self.draw_wifi(x0, w, sc);
+        }
         let pad = 48.0 * sc;
         self.draw_text(
             s.quick_panel,
@@ -378,16 +408,13 @@ impl App {
             }
             let on = i == sel && !self.mouse_away;
             if on {
-                let rk = self.shape(format!("rr:{rw:.0}x{rh:.0}:panel"), || {
-                    gfx::round_rect(rw as u32, rh as u32, 14.0 * sc)
-                });
-                self.draw_shape(&rk, rx, y, rw, rh, 1.0, acc);
+                self.highlight(rx, y, rw, rh, sc);
             }
             let (label, level) = match row {
                 Row::Volume => (s.volume, st.volume),
                 Row::Output => (s.audio_output, None),
                 Row::Brightness => (s.brightness, st.brightness),
-                Row::Wifi => ("Wi-Fi", None),
+                Row::Wifi => ("Wi-Fi  ›", None),
                 Row::Bluetooth => ("Bluetooth", None),
                 Row::Sleep => (s.sleep, None),
                 Row::Reference => (s.save_reference, None),
@@ -479,9 +506,10 @@ impl App {
         let s = self.s;
         let cpu = cpu.map_or("…".into(), |c| format!("{c}%"));
         let line = format!(
-            "RAM {:.1} / {:.1} GB · CPU {cpu} · {} {}",
+            "RAM {:.1} / {:.1} GB ({}%) · CPU {cpu} · {} {}",
             metrics::gb(now.used),
             metrics::gb(now.total),
+            now.used * 100 / now.total.max(1),
             now.processes,
             s.processes
         );
