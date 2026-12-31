@@ -17,10 +17,10 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            artifact: LiteLauncher-windows-x64
+            artifact: LiteGame-windows-x64
           # 22.04 = older glibc -> the binary runs on more distros (including SteamOS)
           - os: ubuntu-22.04
-            artifact: LiteLauncher-linux-x64
+            artifact: LiteGame-linux-x64
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -57,9 +57,9 @@ jobs:
         run: |
           mkdir dist
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cp target/release/litelauncher.exe dist/LiteLauncher.exe
+            cp target/release/litegame.exe dist/LiteGame.exe
           else
-            tar -czf dist/LiteLauncher-linux-x64.tar.gz -C target/release litelauncher
+            tar -czf dist/LiteGame-linux-x64.tar.gz -C target/release litegame
           fi
 
       - name: Upload artifact

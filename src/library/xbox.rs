@@ -6,7 +6,7 @@ use super::{Art, Game, Launch};
 #[cfg(windows)]
 use std::path::Path;
 
-/// What LiteLauncher needs from a `MicrosoftGame.config`.
+/// What LiteGame needs from a `MicrosoftGame.config`.
 #[derive(Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub struct Manifest {

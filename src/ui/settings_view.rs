@@ -742,7 +742,7 @@ impl App {
         blit(&mut self.canvas, logo, x, y, fs, fs, p, (255, 255, 255));
         let tx = x + fs + 28.0 * sc;
         self.draw_text(
-            "LiteLauncher",
+            "LiteGame",
             44.0 * sc,
             true,
             None,

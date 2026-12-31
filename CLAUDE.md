@@ -1,4 +1,4 @@
-# LiteLauncher — guide for Claude
+# LiteGame — guide for Claude
 
 Lightweight full-screen game launcher driven by a controller. It is meant as the "home app" of
 Windows' Xbox Full Screen Experience on handhelds (ROG Ally) and also runs on desktop Linux /
@@ -41,12 +41,12 @@ Game Mode behavior on or off).
 - **Windows**: SDL2 is compiled in (`bundled` + `static-link`); needs MSVC Build Tools + CMake.
   `.cargo/config.toml` sets `CMAKE_POLICY_VERSION_MINIMUM=3.5` for CMake 4.
 - **Linux**: system SDL2 (`libsdl2-dev`). CI builds on `ubuntu-22.04` on purpose (old glibc).
-- **SteamOS Game Mode**: LiteLauncher runs as a non-Steam game shortcut (no Decky plugin), since
+- **SteamOS Game Mode**: LiteGame runs as a non-Steam game shortcut (no Decky plugin), since
   gamescope only shows what Steam launches. `platform::game_mode()` detects any gamescope session
   (`XDG_CURRENT_DESKTOP=gamescope` or `GAMESCOPE_WAYLAND_DISPLAY`); there Steam *is* the session,
   so never quit or restart it (`steam://exit`, `steam -shutdown`, killing `steam`) and don't
   open Big Picture. Store icons are hidden in Game Mode for that reason. Still untested on a
-  Deck: launching Steam games from inside the shortcut, returning to LiteLauncher, and SDL
+  Deck: launching Steam games from inside the shortcut, returning to LiteGame, and SDL
   focus events under gamescope (see README "Using it on SteamOS").
 - **macOS** is not a target, but the non-Windows code path compiles with Homebrew SDL2
   (`brew install sdl2`; may need `LIBRARY_PATH=$(brew --prefix)/lib`). Steam/Epic scanning,
@@ -102,8 +102,8 @@ assets/                PNG icons, icon.ico, heartbeat.wav, wallpapers/ — embed
   the test `layout_fits_common_screens` guards common resolutions.
 - **User files are sacred.** `settings::save_to` merges into the existing JSON to keep unknown
   keys; `custom::add` refuses to overwrite a `games.json` that doesn't parse. Keep both behaviors.
-- Config dir: portable mode wins (a `games.json` next to the exe), else `%APPDATA%\LiteLauncher`
-  or `$XDG_CONFIG_HOME/litelauncher`. `settings.json`, `state.json` and `wallpapers/` live next
+- Config dir: portable mode wins (a `games.json` next to the exe), else `%APPDATA%\LiteGame`
+  or `$XDG_CONFIG_HOME/litegame`. `settings.json`, `state.json` and `wallpapers/` live next
   to whichever `games.json` is in use (`platform::config_dir_in_use`).
 - Steam on Windows launches via `steam.exe -silent -applaunch <appid>` (only for numeric u32
   appids); everything else goes through `platform::open_uri` / `run_program`. Child processes

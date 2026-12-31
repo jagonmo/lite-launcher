@@ -49,7 +49,7 @@ pub struct Settings {
     pub wallpaper: String,
     /// The accent color is taken from the wallpaper.
     pub accent_sync: bool,
-    /// Windows: close Steam when you come back from a Steam game, if LiteLauncher started it.
+    /// Windows: close Steam when you come back from a Steam game, if LiteGame started it.
     pub close_steam: bool,
     /// Favorite game ids in the user's order ("steam:620", "pc:<path>"…); the first is shown large.
     pub favorites: Vec<String>,
