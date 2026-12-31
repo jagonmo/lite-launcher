@@ -75,6 +75,7 @@ pub fn scan_all() -> Vec<Game> {
     all.extend(gfn::scan());
     all.extend(heroic::scan());
     all.extend(custom::load(&crate::platform::config_file()));
+    crate::artfetch::apply(&mut all, &crate::artfetch::root());
     let played = crate::state::load_played();
     for g in &mut all {
         if let Some(t) = played.get(&g.id) {

@@ -451,6 +451,8 @@ pub struct App {
     steam_user: bool,
     /// Result of the "is the game over?" check that closes Steam.
     steam_close_ch: (Sender<bool>, Receiver<bool>),
+    /// Ids of games whose art has just been downloaded.
+    art_ch: (Sender<String>, Receiver<String>),
     store_ch: (Sender<Vec<bool>>, Receiver<Vec<bool>>),
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Settings: selected section and focused option (`None` = the section list).
@@ -561,6 +563,7 @@ impl App {
             steam_launched: false,
             steam_user: false,
             steam_close_ch: std::sync::mpsc::channel(),
+            art_ch: std::sync::mpsc::channel(),
             store_ch: std::sync::mpsc::channel(),
             wake: None,
             set_sec: 0,
@@ -1343,11 +1346,30 @@ impl App {
             self.steam_launched = true;
         }
         let tpl = if library::launch(&g) {
+            self.fetch_art(&g);
             self.s.launching
         } else {
             self.s.failed
         };
         self.set_status(i18n::fill(tpl, &g.name));
+    }
+
+    /// First launch of a game without art: look for it on a thread.
+    fn fetch_art(&mut self, g: &Game) {
+        let root = crate::artfetch::root();
+        if !crate::artfetch::wanted(g, &root) {
+            return;
+        }
+        let (id, name) = (g.id.clone(), g.name.clone());
+        let tx = self.art_ch.0.clone();
+        let wake = self.wake.clone();
+        std::thread::spawn(move || {
+            if crate::artfetch::fetch(&id, &name, &root) && tx.send(id).is_ok() {
+                if let Some(w) = &wake {
+                    w();
+                }
+            }
+        });
     }
 
     // ---------------------------------------------------------------- focus and memory
@@ -1471,6 +1493,14 @@ impl App {
                 self.fallback.insert(key);
             }
             self.dirty = true;
+        }
+        while let Ok(id) = self.art_ch.1.try_recv() {
+            // Forget the placeholders drawn for this game and read the new files.
+            let part = format!(":{id}:");
+            self.arts.retain(|k, _| !k.contains(&part));
+            self.missing.retain(|k| !k.contains(&part));
+            self.fallback.retain(|k| !k.contains(&part));
+            self.rescan();
         }
         while let Ok(n) = self.net_rx.try_recv() {
             self.net = n;
