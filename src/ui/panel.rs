@@ -6,6 +6,8 @@ use crate::controls::{self, Cmd, Mode, Output, State};
 use crate::metrics::{self, CpuTimes, Sample};
 
 const PANEL_W: f32 = 640.0;
+/// The panel floats: its distance to the screen edges, and to the bottom above the footer hints.
+const PANEL_GAP: (f32, f32) = (24.0, 96.0);
 const PANEL_BG: Rgb = (18, 20, 28);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -130,6 +132,10 @@ impl App {
     /// For `--screenshot --panel`: sample values, without touching the system.
     pub fn test_open_panel(&mut self) {
         self.panel = Some(Panel::new(Instant::now() - Duration::from_secs(1)));
+        self.battery.get_or_insert(status::Battery {
+            percent: 85,
+            charging: false,
+        });
         self.controls = State {
             volume: Some(65),
             muted: false,
@@ -298,6 +304,18 @@ impl App {
         self.draw_shape(&k, x, y, w, h, 1.0, PANEL_BG);
     }
 
+    /// The floating panel: a rounded card with a soft shadow.
+    fn draw_card(&mut self, x: f32, y: f32, w: f32, h: f32, sc: f32, a: f32) {
+        let (w, h) = (w.round(), h.round());
+        let key = format!("rr:{w:.0}x{h:.0}:card");
+        let k = self.shape(key, || gfx::round_rect(w as u32, h as u32, 28.0 * sc));
+        for d in [12.0, 6.0] {
+            let d = d * sc;
+            self.draw_shape(&k, x - d / 2.0, y, w + d, h + d, a * 0.22, (0, 0, 0));
+        }
+        self.draw_shape(&k, x, y, w, h, a * 0.98, PANEL_BG);
+    }
+
     /// The accent box behind the selected entry.
     pub(super) fn highlight(&mut self, x: f32, y: f32, w: f32, h: f32, sc: f32) {
         let k = self.shape(format!("rr:{w:.0}x{h:.0}:panel"), || {
@@ -457,8 +475,10 @@ impl App {
 
         fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, BG, 0.55 * te);
         let w = PANEL_W * sc;
-        let x0 = l.w - w * te;
-        fill(&mut self.canvas, x0, 0.0, w, l.h, PANEL_BG, 0.97);
+        let (top, bottom) = (PANEL_GAP.0 * sc, PANEL_GAP.1 * sc);
+        // Fades in while sliding the last bit into place.
+        let x0 = (l.w - w - PANEL_GAP.0 * sc + 48.0 * sc * (1.0 - te)).round();
+        self.draw_card(x0, top, w, l.h - top - bottom, sc, te);
         if self.wifi.is_some() {
             return self.draw_wifi(x0, w, sc);
         }
@@ -469,13 +489,31 @@ impl App {
             true,
             None,
             x0 + pad,
-            56.0 * sc,
+            48.0 * sc,
             WHITE,
             1.0,
         );
+        // The panel covers the top bar, so it shows the time and battery itself.
+        let cy = 72.0 * sc;
+        let mut right = self.draw_battery(x0 + w - pad, cy, sc, 1.0);
+        if right < x0 + w - pad {
+            right -= 28.0 * sc;
+        }
+        let clock = self.clock.clone();
+        let (tw, th) = self.text_size(&clock, 28.0 * sc, false);
+        self.draw_text(
+            &clock,
+            28.0 * sc,
+            false,
+            None,
+            right - tw,
+            cy - th / 2.0,
+            SOFT,
+            1.0,
+        );
 
-        let mut y = 140.0 * sc;
-        let (rh, rx, rw) = (68.0 * sc, x0 + pad - 16.0 * sc, w - 2.0 * pad + 32.0 * sc);
+        let mut y = 126.0 * sc;
+        let (rh, rx, rw) = (64.0 * sc, x0 + pad - 16.0 * sc, w - 2.0 * pad + 32.0 * sc);
         for (i, row) in ROWS.into_iter().enumerate() {
             if row == Row::Console || row == Row::Reference {
                 y += 10.0 * sc;
@@ -606,7 +644,7 @@ impl App {
                 );
             }
             self.hits.push((Hit::PanelRow(i), (rx, y, rw, rh)));
-            y += rh + 6.0 * sc;
+            y += rh + 4.0 * sc;
         }
         self.draw_metrics(x0 + pad, y + 8.0 * sc, sc);
     }
