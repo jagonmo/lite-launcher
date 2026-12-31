@@ -27,6 +27,7 @@ mod stores;
 mod text;
 mod ui;
 mod wallpaper;
+mod wifi;
 
 use input::InputKind;
 use library::{Art, Game, Launch};
@@ -205,7 +206,7 @@ fn handle(
                 Button::B => app.back(false),
                 Button::Start => app.toggle_settings(),
                 Button::Back => app.toggle_panel(),
-                Button::Y => app.rescan(),
+                Button::Y => app.refresh(),
                 Button::X => app.secondary(),
                 b => {
                     if let Some(d) = button_dir(b) {
@@ -282,6 +283,28 @@ fn handle(
             used(app, mouse, InputKind::Keyboard, true);
             app.step(if y > 0 { Dir::Up } else { Dir::Down });
         }
+        // While a password is being typed, the physical keyboard writes it.
+        Event::TextInput { text, .. } if app.typing() => app.type_text(&text),
+        Event::KeyDown {
+            keycode: Some(k), ..
+        } if app.typing() => {
+            used(app, mouse, InputKind::Keyboard, false);
+            match k {
+                Keycode::Return => app.type_done(),
+                Keycode::Backspace => app.type_delete(),
+                Keycode::Escape => app.back(false),
+                _ => {
+                    if matches!(
+                        k,
+                        Keycode::Up | Keycode::Down | Keycode::Left | Keycode::Right
+                    ) {
+                        if let Some(d) = key_dir(k) {
+                            app.step(d);
+                        }
+                    }
+                }
+            }
+        }
         Event::KeyDown {
             keycode: Some(k),
             repeat: false,
@@ -293,7 +316,7 @@ fn handle(
             } else if k == Keycode::Return {
                 app.confirm()
             } else if k == Keycode::F5 {
-                app.rescan()
+                app.refresh()
             } else if k == Keycode::Tab {
                 app.toggle_panel()
             } else if k == Keycode::X {
@@ -660,6 +683,11 @@ fn main() {
         // --panel: the quick panel with sample values.
         if has("--panel") {
             app.test_open_panel();
+            match arg_after(&args, "--panel").map(String::as_str) {
+                Some("wifi") => app.test_open_wifi(false),
+                Some("keyboard") => app.test_open_wifi(true),
+                _ => {}
+            }
         }
         // --menu: game menu of the focused card; --arrange: arrange-favorites mode.
         if has("--menu") {
