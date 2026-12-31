@@ -362,6 +362,9 @@ pub struct Icons {
     gear: Tex,
 }
 
+/// A store's position in the top bar and its icon.
+type StoreIcon = (usize, RgbaImage);
+
 pub struct App {
     // Field order = drop order: all textures first, the canvas last.
     arts: HashMap<String, Tex>,
@@ -454,6 +457,8 @@ pub struct App {
     /// Ids of games whose art has just been downloaded; `None` when the downloads finish.
     art_ch: (Sender<Option<String>>, Receiver<Option<String>>),
     fetching_art: bool,
+    /// Store icons that arrive later (index in `stores`).
+    icon_ch: (Sender<StoreIcon>, Receiver<StoreIcon>),
     store_ch: (Sender<Vec<bool>>, Receiver<Vec<bool>>),
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Settings: selected section and focused option (`None` = the section list).
@@ -566,6 +571,7 @@ impl App {
             steam_close_ch: std::sync::mpsc::channel(),
             art_ch: std::sync::mpsc::channel(),
             fetching_art: false,
+            icon_ch: std::sync::mpsc::channel(),
             store_ch: std::sync::mpsc::channel(),
             wake: None,
             set_sec: 0,
@@ -782,6 +788,21 @@ impl App {
         self.store_run = vec![false; stores.len()];
         self.stores = stores;
         self.wake = wake;
+        for (i, st) in self.stores.iter().enumerate() {
+            if !stores::has_slow_icon(st) {
+                continue;
+            }
+            let (st, tx, wake) = (st.clone(), self.icon_ch.0.clone(), self.wake.clone());
+            std::thread::spawn(move || {
+                if let Some(img) = stores::slow_icon(&st) {
+                    if tx.send((i, img)).is_ok() {
+                        if let Some(w) = &wake {
+                            w();
+                        }
+                    }
+                }
+            });
+        }
         self.refresh_stores(&[0]);
         self.dirty = true;
     }
@@ -1524,6 +1545,12 @@ impl App {
             self.missing.retain(|k| !k.contains(&part));
             self.fallback.retain(|k| !k.contains(&part));
             self.rescan();
+        }
+        while let Ok((i, img)) = self.icon_ch.1.try_recv() {
+            if let Some(slot) = self.store_tex.get_mut(i) {
+                *slot = upload(&self.tc, &img);
+                self.dirty = true;
+            }
         }
         while let Ok(n) = self.net_rx.try_recv() {
             self.net = n;

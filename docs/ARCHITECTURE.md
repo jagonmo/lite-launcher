@@ -154,7 +154,7 @@ window; everything else goes through `platform::open_uri` or `platform::run_prog
 ## Stores (`stores.rs`)
 
 Top bar icons to open or close Steam (Big Picture), Epic Games, the Xbox app, GOG Galaxy, EA app,
-Ubisoft Connect and GeForce NOW (Windows); on Linux only Steam. Each `Store` says how to open
+Ubisoft Connect, GeForce NOW, Battle.net and Amazon Games (Windows); on Linux only Steam. Each `Store` says how to open
 (`Open::Uri`, `Open::Package` with an AUMID, or `Open::Exe` to run its own program),
 how to close (`Close::Uri("steam://exit")` or `Close::Kill` of its processes) and which
 processes mean it is running. Knowing whether they are running requires listing processes

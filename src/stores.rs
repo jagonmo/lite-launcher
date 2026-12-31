@@ -1,5 +1,5 @@
 //! Shortcuts to the installed stores (Steam, Epic, Xbox, GOG Galaxy, EA app, Ubisoft Connect,
-//! GeForce NOW): open them to download
+//! GeForce NOW, Battle.net, Amazon Games): open them to download
 //! games and close them when done.
 
 use crate::platform;
@@ -81,10 +81,16 @@ pub fn detect() -> Vec<Store> {
                     .join("EpicGamesLauncher.exe")
             })
         })
+        // The newer launcher installs per user.
+        .chain(env("LOCALAPPDATA").map(|p| p.join(r"Epic Games\Launcher\EpicGamesLauncher.exe")))
         .find(|p| p.is_file());
-    let epic_data = env("ProgramData")
-        .map(|p| p.join(r"Epic\EpicGamesLauncher"))
-        .is_some_and(|p| p.is_dir());
+    let epic_data = [
+        env("ProgramData").map(|p| p.join(r"Epic\EpicGamesLauncher")),
+        env("LOCALAPPDATA").map(|p| p.join("com.epicgames.eglv2")),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|p| p.is_dir());
     if epic_exe.is_some() || epic_data {
         v.push(Store {
             id: "epic",
@@ -112,7 +118,7 @@ pub fn detect() -> Vec<Store> {
     let pf = env("ProgramFiles");
     let local = env("LOCALAPPDATA");
     let under = |base: &Option<PathBuf>, rel: &str| base.as_ref().map(|b| b.join(rel));
-    let simple: [SimpleStore; 4] = [
+    let simple: [SimpleStore; 6] = [
         (
             "gog",
             "GOG Galaxy",
@@ -156,6 +162,18 @@ pub fn detect() -> Vec<Store> {
                 r"NVIDIA Corporation\GeForceNOW\CEF\GeForceNOW.exe",
             )],
             &["GeForceNOW.exe"],
+        ),
+        (
+            "battlenet",
+            "Battle.net",
+            vec![under(&pf86, r"Battle.net\Battle.net.exe")],
+            &["Battle.net.exe"],
+        ),
+        (
+            "amazon",
+            "Amazon Games",
+            vec![under(&local, r"Amazon Games\App\Amazon Games.exe")],
+            &["Amazon Games.exe"],
         ),
     ];
     for (id, name, paths, procs) in simple {
@@ -295,6 +313,69 @@ fn process_names() -> Vec<String> {
         .collect()
 }
 
+/// The icon has to be asked to Windows, which takes a moment: call `slow_icon` on a thread.
+pub fn has_slow_icon(s: &Store) -> bool {
+    cfg!(windows) && s.id == "xbox"
+}
+
+/// Logo of the installed Xbox app (a Store package has no `.exe` to take it from).
+pub fn slow_icon(s: &Store) -> Option<RgbaImage> {
+    #[cfg(windows)]
+    {
+        if s.id == "xbox" {
+            return package_logo("Microsoft.GamingApp");
+        }
+    }
+    let _ = s;
+    None
+}
+
+#[cfg(windows)]
+fn package_logo(name: &str) -> Option<RgbaImage> {
+    use std::os::windows::process::CommandExt;
+    let script = format!("(Get-AppxPackage {name}).InstallLocation");
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    let root = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    let manifest = std::fs::read_to_string(root.join("AppxManifest.xml")).ok()?;
+    let logo = root.join(manifest_logo(&manifest)?);
+    let stem = logo.file_stem()?.to_string_lossy().to_ascii_lowercase();
+    // The file named in the manifest is a family: `Logo.scale-200.png`, `Logo.targetsize-256…`.
+    let best = std::fs::read_dir(logo.parent()?)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter_map(|p| {
+            let file = p.file_name()?.to_string_lossy().to_ascii_lowercase();
+            let rank = logo_rank(&file, &stem)?;
+            let width = image::image_dimensions(&p).ok()?.0;
+            Some(((rank, width), p))
+        })
+        .max_by_key(|(k, _)| *k)?
+        .1;
+    Some(image::open(best).ok()?.to_rgba8())
+}
+
+/// Path of the small square logo in an `AppxManifest.xml`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn manifest_logo(xml: &str) -> Option<&str> {
+    let rest = xml.split_once("Square44x44Logo=\"")?.1;
+    rest.split_once('"').map(|(path, _)| path)
+}
+
+/// Which variant suits a dark bar: transparent background first, high-contrast and light never.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn logo_rank(file: &str, stem: &str) -> Option<u8> {
+    let rest = file.strip_prefix(stem)?.strip_suffix(".png")?;
+    if rest.contains("contrast") || rest.contains("lightunplated") {
+        return None;
+    }
+    Some(u8::from(rest.contains("altform-unplated")))
+}
+
 /// Store icon as installed (no logos are bundled with the program).
 pub fn icon(s: &Store) -> Option<RgbaImage> {
     #[cfg(windows)]
@@ -406,6 +487,19 @@ mod win_icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_logo_choice() {
+        let xml = r#"<uap:VisualElements Square44x44Logo="Assets\Logo.png" />"#;
+        assert_eq!(manifest_logo(xml), Some(r"Assets\Logo.png"));
+        assert_eq!(logo_rank("logo.scale-200.png", "logo"), Some(0));
+        assert_eq!(
+            logo_rank("logo.targetsize-256_altform-unplated.png", "logo"),
+            Some(1)
+        );
+        assert_eq!(logo_rank("logo.contrast-black.png", "logo"), None);
+        assert_eq!(logo_rank("other.png", "logo"), None);
+    }
 
     #[test]
     fn process_list() {

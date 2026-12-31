@@ -111,7 +111,7 @@ every time. Everything is reloaded when you return; the library is rescanned in 
 ## Stores
 
 Next to the title there are small icons for the installed stores (on Windows: Steam, Epic Games,
-the Xbox app, GOG Galaxy, EA app, Ubisoft Connect and GeForce NOW; on Linux: Steam). Move up from "Continue playing" to reach them:
+the Xbox app, GOG Galaxy, EA app, Ubisoft Connect, GeForce NOW, Battle.net and Amazon Games; on Linux: Steam). Move up from "Continue playing" to reach them:
 
 - **A / Enter / click:** opens the store (Steam in Big Picture mode, comfortable with a controller).
 - **X / X key / right click:** closes it. A dot under the icon means the store is running.
