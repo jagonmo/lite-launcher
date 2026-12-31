@@ -24,23 +24,20 @@ pub fn root() -> PathBuf {
 /// Fills the art a game is missing with what was downloaded before.
 pub fn apply(games: &mut [Game], root: &Path) {
     for g in games {
-        if g.art.cover.is_some() || g.art.hero.is_some() {
-            continue;
-        }
         let dir = game_dir(root, &g.id);
         let file = |n: &str| Some(dir.join(n)).filter(|p| p.is_file());
+        let old = std::mem::take(&mut g.art);
         g.art = Art {
-            cover: file("cover.jpg"),
-            hero: file("hero.jpg"),
-            logo: g.art.logo.clone().or_else(|| file("logo.png")),
+            cover: old.cover.or_else(|| file("cover.jpg")),
+            hero: old.hero.or_else(|| file("hero.jpg")),
+            logo: old.logo.or_else(|| file("logo.png")),
         };
     }
 }
 
-/// Whether to look for art now: the game has none and it has not been searched before.
+/// Whether to look for art now: a cover or background is missing and it has not been searched before.
 pub fn wanted(g: &Game, root: &Path) -> bool {
-    g.art.cover.is_none()
-        && g.art.hero.is_none()
+    (g.art.cover.is_none() || g.art.hero.is_none())
         && g.platform != "App"
         && !game_dir(root, &g.id).exists()
 }
@@ -61,6 +58,29 @@ fn match_appid(json: &str, name: &str) -> Option<u64> {
         let same = normalize(i.get("name")?.as_str()?) == wanted;
         same.then(|| i.get("id")?.as_u64()).flatten()
     })
+}
+
+/// A Steam game already says which app it is; no need to search by name.
+fn steam_id(id: &str) -> Option<u64> {
+    id.strip_prefix("steam:")?.parse().ok()
+}
+
+/// Header image address given by the store. Newer games only have it at this kind of address.
+fn header_url(json: &str, app: u64) -> Option<String> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    v.get(app.to_string())?
+        .get("data")?
+        .get("header_image")?
+        .as_str()
+        .map(str::to_string)
+}
+
+fn search(name: &str) -> Option<String> {
+    let url = format!(
+        "https://store.steampowered.com/api/storesearch/?term={}&cc=us&l=en",
+        encode(name)
+    );
+    curl(&url).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
 fn encode(s: &str) -> String {
@@ -94,16 +114,20 @@ fn download(url: &str, to: &Path) -> bool {
 /// Searches and downloads the art of a game. Returns true if something was saved. Without
 /// internet nothing is recorded, so it is tried again the next time.
 pub fn fetch(id: &str, name: &str, root: &Path) -> bool {
-    let url = format!(
-        "https://store.steampowered.com/api/storesearch/?term={}&cc=us&l=en",
-        encode(name)
-    );
-    let Some(json) = curl(&url) else { return false };
+    let found = match steam_id(id) {
+        Some(app) => Some(app),
+        None => {
+            let Some(json) = search(name) else {
+                return false;
+            };
+            match_appid(&json, name)
+        }
+    };
     let dir = game_dir(root, id);
     if std::fs::create_dir_all(&dir).is_err() {
         return false;
     }
-    let Some(app) = match_appid(&String::from_utf8_lossy(&json), name) else {
+    let Some(app) = found else {
         return false; // searched, no such game: the empty folder avoids asking again
     };
     let mut saved = download(
@@ -114,6 +138,12 @@ pub fn fetch(id: &str, name: &str, root: &Path) -> bool {
         &format!("{CDN}/{app}/library_hero.jpg"),
         &dir.join("hero.jpg"),
     ) || download(&format!("{CDN}/{app}/header.jpg"), &dir.join("hero.jpg"));
+    if !dir.join("hero.jpg").is_file() {
+        let url = format!("https://store.steampowered.com/api/appdetails?appids={app}");
+        saved |= curl(&url)
+            .and_then(|b| header_url(&String::from_utf8_lossy(&b), app))
+            .is_some_and(|u| download(&u, &dir.join("hero.jpg")));
+    }
     saved |= download(&format!("{CDN}/{app}/logo.png"), &dir.join("logo.png"));
     if !saved {
         let _ = std::fs::remove_dir(&dir); // the downloads failed: try again next time
@@ -136,6 +166,15 @@ mod tests {
     #[test]
     fn encodes_the_search_term() {
         assert_eq!(encode("Tom & Jerry"), "Tom%20%26%20Jerry");
+    }
+
+    #[test]
+    fn steam_ids_and_header_address() {
+        assert_eq!(steam_id("steam:620"), Some(620));
+        assert_eq!(steam_id("epic:Dove"), None);
+        let json = r#"{"620":{"data":{"header_image":"https://x/h.jpg"}}}"#;
+        assert_eq!(header_url(json, 620).as_deref(), Some("https://x/h.jpg"));
+        assert_eq!(header_url(json, 1), None);
     }
 
     #[test]

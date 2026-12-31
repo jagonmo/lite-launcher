@@ -65,7 +65,12 @@ pub fn find_art(root: &Path, appid: &str) -> Art {
         cover: find_in_cache(
             &cache,
             appid,
-            &["library_600x900_2x.jpg", "library_600x900.jpg"],
+            &[
+                "library_600x900_2x.jpg",
+                "library_600x900.jpg",
+                "library_capsule_2x.jpg",
+                "library_capsule.jpg",
+            ],
         ),
         hero: find_in_cache(
             &cache,
