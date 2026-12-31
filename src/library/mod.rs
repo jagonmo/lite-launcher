@@ -74,7 +74,7 @@ pub fn scan_all() -> Vec<Game> {
     all.extend(ubisoft::scan());
     all.extend(gfn::scan());
     all.extend(heroic::scan());
-    all.extend(custom::load(&crate::platform::config_file()));
+    epic::add_manual(&mut all, custom::load(&crate::platform::config_file()));
     crate::artfetch::apply(&mut all, &crate::artfetch::root());
     let played = crate::state::load_played();
     for g in &mut all {

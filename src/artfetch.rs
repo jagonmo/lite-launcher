@@ -8,6 +8,9 @@ use std::process::Command;
 
 const CDN: &str = "https://cdn.cloudflare.steamstatic.com/steam/apps";
 
+/// Left in a game's folder with the name that had no match.
+const NOT_FOUND: &str = "notfound.txt";
+
 /// Folder of one game's downloaded art (its id made safe for a file name).
 fn game_dir(root: &Path, id: &str) -> PathBuf {
     let safe: String = id
@@ -40,7 +43,15 @@ pub fn wanted(g: &Game, root: &Path) -> bool {
     (g.art.cover.is_none() || g.art.hero.is_none())
         && g.platform != "App"
         && !g.id.starts_with("demo:")
-        && !game_dir(root, &g.id).exists()
+        && !searched(&game_dir(root, &g.id), &g.name)
+}
+
+/// Art was already downloaded, or this same name was not found. A new name is searched again.
+fn searched(dir: &Path, name: &str) -> bool {
+    ["cover.jpg", "hero.jpg", "logo.png"]
+        .iter()
+        .any(|f| dir.join(f).is_file())
+        || std::fs::read_to_string(dir.join(NOT_FOUND)).is_ok_and(|n| n == name)
 }
 
 /// Only letters and digits, lowercase: "Alan Wake 2™" and "alan wake 2" are the same game.
@@ -129,7 +140,8 @@ pub fn fetch(id: &str, name: &str, root: &Path) -> bool {
         return false;
     }
     let Some(app) = found else {
-        return false; // searched, no such game: the empty folder avoids asking again
+        let _ = std::fs::write(dir.join(NOT_FOUND), name);
+        return false; // searched, no such game: do not ask again for this name
     };
     let mut saved = download(
         &format!("{CDN}/{app}/library_600x900_2x.jpg"),
@@ -176,6 +188,17 @@ mod tests {
         let json = r#"{"620":{"data":{"header_image":"https://x/h.jpg"}}}"#;
         assert_eq!(header_url(json, 620).as_deref(), Some("https://x/h.jpg"));
         assert_eq!(header_url(json, 1), None);
+    }
+
+    #[test]
+    fn a_new_name_is_searched_again() {
+        let dir = std::env::temp_dir().join(format!("ll_artfetch_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!searched(&dir, "A")); // an empty folder from an older version
+        std::fs::write(dir.join(NOT_FOUND), "A").unwrap();
+        assert!(searched(&dir, "A"));
+        assert!(!searched(&dir, "B"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

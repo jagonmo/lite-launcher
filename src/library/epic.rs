@@ -103,7 +103,7 @@ fn installed_game(v: &Value) -> Option<Game> {
         .filter(|n| !n.is_empty())?;
     Some(Game {
         id: format!("epic:{app}"),
-        name: name.to_string(),
+        name: title_from_folder(name),
         art: Art::default(),
         last_played: 0,
         platform: "Epic".into(),
@@ -111,6 +111,66 @@ fn installed_game(v: &Value) -> Option<Game> {
             "com.epicgames.launcher://apps/{ns}%3A{item}%3A{app}?action=launch&silent=true"
         )),
     })
+}
+
+/// "AnotherCrabsTreasure" → "Another Crabs Treasure". Also drops the random ending Epic adds to
+/// some folders ("DOOMBLADEGgG04" → "DOOMBLADE"): five characters mixing both cases and digits.
+fn title_from_folder(folder: &str) -> String {
+    let chars: Vec<char> = folder.chars().collect();
+    let mut end = chars.len();
+    if end > 5 {
+        let tail = &chars[end - 5..];
+        if tail.iter().all(char::is_ascii_alphanumeric)
+            && tail.iter().any(char::is_ascii_uppercase)
+            && tail.iter().any(char::is_ascii_lowercase)
+            && tail.iter().any(char::is_ascii_digit)
+        {
+            end -= 5;
+        }
+    }
+    let mut out = String::new();
+    for (i, &c) in chars[..end].iter().enumerate() {
+        if i > 0 && c.is_uppercase() && chars[i - 1].is_lowercase() {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Shortcut files may be UTF-8, UTF-16 or the system's code page.
+pub fn read_shortcut(path: &std::path::Path) -> Option<String> {
+    std::fs::read(path).ok().map(|b| decode_text(&b))
+}
+
+fn decode_text(b: &[u8]) -> String {
+    match b {
+        [0xFF, 0xFE, rest @ ..] => String::from_utf16_lossy(
+            &rest
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect::<Vec<_>>(),
+        ),
+        _ => String::from_utf8_lossy(b).into_owned(),
+    }
+}
+
+/// Adds the games typed in by hand. An Epic shortcut for a game already detected is not listed
+/// twice: the detected game takes the name the person's entry has.
+pub fn add_manual(games: &mut Vec<Game>, manual: Vec<Game>) {
+    for m in manual {
+        let found = match &m.launch {
+            Launch::Exec { program, .. } if program.to_ascii_lowercase().ends_with(".url") => {
+                read_shortcut(std::path::Path::new(program))
+                    .and_then(|t| parse_shortcut(&m.name, &t))
+            }
+            _ => None,
+        };
+        match found.and_then(|f| games.iter_mut().find(|g| g.id == f.id)) {
+            Some(g) => g.name = m.name,
+            None => games.push(m),
+        }
+    }
 }
 
 /// The installations still on disk (an uninstalled game may stay in the log).
@@ -165,7 +225,7 @@ fn shortcuts() -> Vec<Game> {
     .flat_map(|rd| rd.flatten().map(|e| e.path()))
     .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("url")))
     .filter_map(|p| {
-        let text = std::fs::read_to_string(&p).ok()?;
+        let text = read_shortcut(&p)?;
         parse_shortcut(&p.file_stem()?.to_string_lossy(), &text)
     })
     .collect()
@@ -253,6 +313,42 @@ mod tests {
             (games[0].id.as_str(), games[0].name.as_str()),
             ("epic:app", "Alan Wake 2")
         );
+    }
+
+    #[test]
+    fn folder_titles() {
+        assert_eq!(
+            title_from_folder("AnotherCrabsTreasure"),
+            "Another Crabs Treasure"
+        );
+        assert_eq!(title_from_folder("DOOMBLADEGgG04"), "DOOMBLADE");
+        assert_eq!(title_from_folder("Brotato"), "Brotato");
+        assert_eq!(title_from_folder("Fallout76"), "Fallout76");
+        assert_eq!(title_from_folder("Alan Wake 2"), "Alan Wake 2");
+    }
+
+    #[test]
+    fn manual_epic_shortcut_is_not_listed_twice() {
+        let file = std::env::temp_dir().join(format!("ll_epic_{}.url", std::process::id()));
+        let text = "URL=com.epicgames.launcher://apps/n:i:app?action=launch";
+        std::fs::write(&file, text).unwrap();
+        let mut games = vec![parse_shortcut("Folder", text).unwrap()];
+        let mut manual = parse_shortcut("Right Name", text).unwrap();
+        manual.id = "pc:x".into();
+        manual.launch = Launch::Exec {
+            program: file.to_string_lossy().into_owned(),
+            args: Vec::new(),
+            workdir: None,
+        };
+        add_manual(&mut games, vec![manual]);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].name, "Right Name");
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn decodes_utf16() {
+        assert_eq!(decode_text(&[0xFF, 0xFE, b'A', 0]), "A");
     }
 
     #[test]
