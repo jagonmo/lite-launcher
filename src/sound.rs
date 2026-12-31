@@ -1,4 +1,4 @@
-//! Feather "heartbeat" sound: embedded 16-bit PCM WAV, played with SDL's audio
+//! Boot "heartbeat" sound: embedded 16-bit PCM WAV, played with SDL's audio
 //! queue (no extra dependencies).
 
 use sdl2::audio::{AudioQueue, AudioSpecDesired};

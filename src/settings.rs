@@ -33,11 +33,11 @@ impl LangPref {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
-    /// Accent color (selection borders, buttons, feather).
+    /// Accent color (selection borders, buttons, boot glow).
     pub accent: (u8, u8, u8),
-    /// Feather animation at startup.
+    /// Logo animation at startup.
     pub boot_animation: bool,
-    /// Feather "heartbeat" sound.
+    /// "Heartbeat" sound when the logo lands.
     pub boot_sound: bool,
     /// 24-hour clock (otherwise 12-hour).
     pub clock_24h: bool,

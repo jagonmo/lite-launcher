@@ -86,7 +86,7 @@ A single `struct App` holds the state and the drawing. Its parts:
   `unsafe_textures` feature).
 - **State:** `dirty`, `animating`, `anim_reason`, `focused`, `status` / `status_until`.
 
-`render()` draws according to the time since startup: boot animation (feather, heartbeat and its
+`render()` draws according to the time since startup: boot animation (logo, heartbeat and its
 sound; `T_LAND`, `T_UI`, `T_DONE`, slowed down by `BOOT_SLOW`), then `draw_home` or the Settings
 screen, `draw_topbar` (title, stores, clock, Bluetooth, Wi-Fi, battery, gear) and `draw_footer`
 (button glyphs for the controller in use).

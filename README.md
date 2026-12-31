@@ -11,7 +11,7 @@ Written in Rust with SDL2.
   using the covers, background art and logos Steam already keeps on your disk.
 - **Top bar** with clock, battery, Bluetooth on/off and the network: Ethernet, Wi-Fi signal,
   Wi-Fi without a network, Wi-Fi off or airplane mode; plus shortcuts to your **stores**.
-- **Boot animation** with the feather and its sound (both can be turned off).
+- **Boot animation** with a falling handheld console and its sound (both can be turned off).
 - **On-screen buttons that match your controller**: Xbox (A/Y), PlayStation (✕/△), Nintendo (B/X),
   other controllers, or keyboard and mouse (Enter/F5, click and wheel). It switches on its own
   when you use another device.

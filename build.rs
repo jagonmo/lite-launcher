@@ -1,4 +1,4 @@
-//! Embeds the feather icon in the Windows .exe (taskbar, Explorer, Alt+Tab).
+//! Embeds the app icon in the Windows .exe (taskbar, Explorer, Alt+Tab).
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/icon.ico");
