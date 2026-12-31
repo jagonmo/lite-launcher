@@ -76,6 +76,16 @@ forgets it after a second press. Y searches again; put the device in pairing mod
 applies it again when LiteGame starts; "Unchanged" leaves the system's. Armoury Crate, if it
 is running, may switch it back.
 
+The panel has three pages (General, Games, System): LB/RB or Page Up/Down change them.
+
+On ASUS handhelds (Windows, full screen) the Command Center button opens the panel, also over a
+running game, and the Armoury Crate button brings LiteGame to the front. Games in exclusive
+full screen cannot be drawn over, and a game may keep reading the controller while the panel
+is open. Armoury Crate, if installed, reacts to the same buttons. Codes of the buttons pressed
+are kept in `buttons.log` next to `games.json`.
+
+LiteGame starts in console mode (no Windows desktop) when full screen; turn it off in Settings.
+
 **Game resolution** (Windows) and **game FPS limit** (30, 45, 60, 75, 90 or 120; AMD GPUs,
 through the driver's own limiter) are picked with left and right. They apply when a game starts
 and are undone when you return, so the launcher stays sharp. Power chooses between sleep,
@@ -184,7 +194,7 @@ also edit by hand:
   "wallpaper": "builtin:aurora.webp",
   "accent_sync": true,
   "close_steam": true,
-  "console_on_start": false,
+  "console_mode": true,
   "game_resolution": null,
   "game_fps": null,
   "performance": null,

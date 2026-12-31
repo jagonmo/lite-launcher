@@ -8,6 +8,7 @@ mod art;
 mod artfetch;
 mod asus;
 mod bt;
+mod buttons;
 mod controls;
 mod gfx;
 mod i18n;
@@ -209,6 +210,8 @@ fn handle(
                 Button::B => app.back(false),
                 Button::Start => app.toggle_settings(),
                 Button::Back => app.toggle_panel(),
+                Button::LeftShoulder => app.panel_tab(false),
+                Button::RightShoulder => app.panel_tab(true),
                 Button::Y => app.refresh(),
                 Button::X => app.secondary(),
                 b => {
@@ -320,6 +323,8 @@ fn handle(
                 app.confirm()
             } else if k == Keycode::F5 {
                 app.refresh()
+            } else if k == Keycode::PageUp || k == Keycode::PageDown {
+                app.panel_tab(k == Keycode::PageDown)
             } else if k == Keycode::Tab {
                 app.toggle_panel()
             } else if k == Keycode::X {
@@ -690,6 +695,8 @@ fn main() {
         if has("--panel") {
             app.test_open_panel();
             match arg_after(&args, "--panel").map(String::as_str) {
+                Some("games") => app.panel_tab(true),
+                Some("system") => app.panel_tab(false),
                 Some("wifi") => app.test_open_wifi(false),
                 Some("bt") => app.test_open_bt(),
                 Some("keyboard") => app.test_open_wifi(true),

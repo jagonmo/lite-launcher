@@ -35,9 +35,10 @@ impl App {
         self.dirty = true;
     }
 
-    /// Back in the launcher: no splash, and the screen goes back to normal after playing.
+    /// Back in the launcher: the screen goes back to normal after playing. The cartridge
+    /// stays until its time is up, because store clients open a window while the game
+    /// starts and hand the focus back when it closes, which would flash the home screen.
     pub(super) fn game_over(&mut self) {
-        self.splash = None;
         if self
             .display_changed
             .is_some_and(|t| t.elapsed() >= MIN_PLAY)
