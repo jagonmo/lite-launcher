@@ -80,11 +80,35 @@ pub enum Cmd {
     Brightness(u8),
     Wifi(bool),
     Bluetooth(bool),
-    Display(Mode),
+    /// Screen mode for a game; `None` keeps the current size or refresh rate.
+    GameDisplay {
+        size: Option<(u32, u32)>,
+        hz: Option<u32>,
+    },
+    /// Back to the screen mode of the desktop.
+    NativeDisplay,
     Console(bool),
     Sleep,
     Restart,
     Shutdown,
+}
+
+/// The mode a game should run in: what was chosen over what the screen shows now.
+pub fn game_mode(
+    modes: &[Mode],
+    now: Mode,
+    size: Option<(u32, u32)>,
+    hz: Option<u32>,
+) -> Option<Mode> {
+    let base = match size {
+        Some(s) => with_size(modes, now, s)?,
+        None => now,
+    };
+    let rates = rates(modes, (base.width, base.height));
+    Some(match hz.filter(|h| rates.contains(h)) {
+        Some(hz) => Mode { hz, ..base },
+        None => base,
+    })
 }
 
 /// Drops the commands a later one of the same kind replaces (a held arrow sends many).
@@ -162,8 +186,17 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                         send(st.clone());
                     }
                 }
-                Cmd::Display(mode) => {
-                    os.set_display(mode);
+                Cmd::GameDisplay { size, hz } => {
+                    os.read_display(&mut st);
+                    let mode = st.mode.and_then(|now| game_mode(&st.modes, now, size, hz));
+                    if let Some(mode) = mode.filter(|m| Some(*m) != st.mode) {
+                        os.set_display(mode);
+                        os.read_display(&mut st);
+                    }
+                    send(st.clone());
+                }
+                Cmd::NativeDisplay => {
+                    os.reset_display();
                     os.read_display(&mut st); // what really happened
                     send(st.clone());
                 }
@@ -541,6 +574,11 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
             unsafe { ChangeDisplaySettingsExW(null(), &dm, null_mut(), 0, null()) };
         }
 
+        pub fn reset_display(&mut self) {
+            // SAFETY: a null mode asks for the one stored in the registry.
+            unsafe { ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) };
+        }
+
         pub fn set_console(&mut self, on: bool) {
             if on {
                 for exe in ["explorer.exe", "GameBar.exe", "GameBarFTServer.exe"] {
@@ -680,6 +718,7 @@ mod os {
         pub fn read_outputs(&mut self, _: &mut State) {}
         pub fn read_display(&mut self, _: &mut State) {}
         pub fn set_display(&mut self, _: super::Mode) {}
+        pub fn reset_display(&mut self) {}
         pub fn set_console(&mut self, _: bool) {}
         pub fn set_output(&mut self, _: &str) {}
         pub fn set_volume(&mut self, _: u8) {}

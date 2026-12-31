@@ -68,9 +68,9 @@ networks connect right away; others ask for the password with an on-screen keybo
 deletes, Y is shift, Start connects, B goes back; a physical keyboard works too). Windows 11
 only lists networks with Location turned on.
 
-Resolution and refresh rate (Windows) are picked with left and right and applied with A;
-nothing is saved, so a restart brings the usual mode back (on a touch screen, tap the value to
-change it and the name to apply it). Power chooses between sleep,
+**Game resolution** and **game refresh rate** (Windows) are picked with left and right. They
+apply when a game starts and the screen goes back to normal when you return, so the launcher
+itself stays sharp. "Native" leaves the screen as it is. Power chooses between sleep,
 restart and shut down. **Switch to desktop** brings Explorer back and minimizes the launcher; the same row then offers
 to go back to console mode (press twice), which closes Explorer and Game Bar. With **Start in
 console mode** (Settings → Appearance, Windows, off by default) that happens on every full-screen
@@ -175,6 +175,8 @@ also edit by hand:
   "accent_sync": true,
   "close_steam": true,
   "console_on_start": false,
+  "game_resolution": null,
+  "game_refresh": null,
   "favorites": ["steam:620", "epic:Dove"]
 }
 ```

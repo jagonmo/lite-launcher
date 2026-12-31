@@ -45,8 +45,6 @@ pub(super) struct Panel {
     armed: bool,
     /// Choice on the power row.
     power: usize,
-    /// Resolution or refresh rate picked but not applied yet.
-    pick: Option<Mode>,
     /// Readings of the system, renewed every `SAMPLE_EVERY` while the panel is open.
     now: Option<Sample>,
     cpu: Option<u8>,
@@ -72,7 +70,6 @@ impl Panel {
             opened,
             armed: false,
             power: 0,
-            pick: None,
             now: metrics::sample(),
             cpu: None,
             cpu_before: metrics::cpu_times(),
@@ -106,6 +103,9 @@ const BAR: (f32, f32) = (0.40, 0.44);
 
 impl App {
     pub fn toggle_panel(&mut self) {
+        if self.splash.is_some() {
+            return;
+        }
         if self.panel.is_some() {
             self.close_panel();
             return;
@@ -257,33 +257,51 @@ impl App {
             }
         }
         p.armed = false;
-        p.pick = None;
         self.dirty = true;
     }
 
-    /// Browses resolutions or refresh rates; nothing changes until it is confirmed.
+    /// Chooses the resolution or refresh rate for games; the first choice is "native".
     fn pick_mode(&mut self, row: Row, forward: bool) {
-        let Some(p) = self.panel.as_mut() else { return };
-        let Some(now) = p.pick.or(self.controls.mode) else {
-            return;
-        };
         let modes = &self.controls.modes;
-        let size = (now.width, now.height);
-        let next = if row == Row::Resolution {
+        let size = self.settings.game_resolution;
+        if row == Row::Resolution {
             let all = controls::resolutions(modes);
-            let i = all.iter().position(|&r| r == size).unwrap_or(0);
-            all.get(cycle(i, all.len(), forward))
-                .and_then(|&r| controls::with_size(modes, now, r))
+            let i = size
+                .and_then(|s| all.iter().position(|&r| r == s))
+                .map_or(0, |i| i + 1);
+            let i = cycle(i, all.len() + 1, forward);
+            self.settings.game_resolution = i.checked_sub(1).map(|i| all[i]);
         } else {
-            let all = controls::rates(modes, size);
-            let i = all.iter().position(|&r| r == now.hz).unwrap_or(0);
-            all.get(cycle(i, all.len(), forward))
-                .map(|&hz| Mode { hz, ..now })
-        };
-        if next.is_some() {
-            p.pick = next;
-            self.dirty = true;
+            let now = self.controls.mode.map(|m| (m.width, m.height));
+            let all = size
+                .or(now)
+                .map_or(Vec::new(), |s| controls::rates(modes, s));
+            let i = self
+                .settings
+                .game_refresh
+                .and_then(|h| all.iter().position(|&r| r == h))
+                .map_or(0, |i| i + 1);
+            let i = cycle(i, all.len() + 1, forward);
+            self.settings.game_refresh = i.checked_sub(1).map(|i| all[i]);
         }
+        if let Err(e) = crate::settings::save(&self.settings) {
+            self.set_status(e);
+        }
+        self.dirty = true;
+    }
+
+    /// Switches the screen to what games should use, if anything was chosen.
+    pub(super) fn apply_game_display(&mut self) -> bool {
+        let (size, hz) = (self.settings.game_resolution, self.settings.game_refresh);
+        let any = size.is_some() || hz.is_some();
+        if any {
+            self.send_control(Cmd::GameDisplay { size, hz });
+        }
+        any
+    }
+
+    pub(super) fn restore_display(&mut self) {
+        self.send_control(Cmd::NativeDisplay);
     }
 
     fn switch_output(&mut self, forward: bool) {
@@ -370,12 +388,7 @@ impl App {
                 }
             }
             Row::Reference => self.save_reference(),
-            Row::Resolution | Row::Refresh => {
-                let pick = self.panel.as_mut().and_then(|p| p.pick.take());
-                if let Some(mode) = pick {
-                    self.send_control(Cmd::Display(mode));
-                }
-            }
+            Row::Resolution | Row::Refresh => self.pick_mode(row, true),
             Row::Console => match self.controls.console {
                 // In console mode this leaves for the desktop, out of the way.
                 Some(true) => {
@@ -418,7 +431,6 @@ impl App {
             if p.sel != i && i < ROWS.len() {
                 p.sel = i;
                 p.armed = false;
-                p.pick = None;
                 self.dirty = true;
             }
         }
@@ -457,7 +469,7 @@ impl App {
     pub(super) fn draw_panel(&mut self, l: &Lay) {
         let Some(p) = self.panel.as_ref() else { return };
         let (sel, armed, opened) = (p.sel, p.armed, p.opened);
-        let (power, pick) = (p.power, p.pick);
+        let power = p.power;
         let sc = l.sc;
         let s = self.s;
         let acc = self.settings.accent;
@@ -526,24 +538,14 @@ impl App {
             let ty = y + (rh - th) / 2.0;
             self.draw_text(label, 30.0 * sc, on, None, rx + 24.0 * sc, ty, WHITE, 1.0);
             let value = match row {
-                // "‹ 120 Hz ›"; with a pending change, how to apply it.
-                Row::Resolution | Row::Refresh => {
-                    Some(match pick.filter(|_| i == sel).or(st.mode) {
-                        Some(m) => {
-                            let v = if row == Row::Resolution {
-                                format!("{}×{}", m.width, m.height)
-                            } else {
-                                format!("{} Hz", m.hz)
-                            };
-                            if i == sel && pick.is_some_and(|p| Some(p) != st.mode) {
-                                format!("‹ {v} ›  {}", s.apply)
-                            } else {
-                                v
-                            }
-                        }
-                        None => "…".into(),
-                    })
-                }
+                Row::Resolution => Some(match self.settings.game_resolution {
+                    Some((w, h)) => format!("‹ {w}×{h} ›"),
+                    None => format!("‹ {} ›", s.native),
+                }),
+                Row::Refresh => Some(match self.settings.game_refresh {
+                    Some(hz) => format!("‹ {hz} Hz ›"),
+                    None => format!("‹ {} ›", s.native),
+                }),
                 Row::Power => {
                     let name = match POWER[power] {
                         Cmd::Restart => s.restart,

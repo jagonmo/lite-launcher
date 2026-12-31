@@ -692,6 +692,9 @@ fn main() {
                 _ => {}
             }
         }
+        if has("--splash") {
+            app.test_open_splash();
+        }
         // --menu: game menu of the focused card; --arrange: arrange-favorites mode.
         if has("--menu") {
             app.test_open_menu();

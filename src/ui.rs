@@ -35,6 +35,7 @@ mod game_menu;
 mod keyboard;
 mod panel;
 mod settings_view;
+mod splash;
 mod touch;
 mod wifi_view;
 
@@ -439,6 +440,9 @@ pub struct App {
     pub boot_start: Instant,
     pub time_override: Option<f32>,
     sound_played: bool,
+    splash: Option<splash::Splash>,
+    /// When the screen was switched for a game, until it is restored.
+    display_changed: Option<Instant>,
     /// The startup animation reached its end.
     boot_done: bool,
     audio: Option<sdl2::AudioSubsystem>,
@@ -574,6 +578,8 @@ impl App {
             boot_start: Instant::now(),
             time_override: None,
             sound_played: false,
+            splash: None,
+            display_changed: None,
             boot_done: false,
             audio,
             playing: None,
@@ -771,7 +777,10 @@ impl App {
             .wall
             .as_ref()
             .and_then(|w| w.frames.as_ref().map(|_| w.next));
-        wall.into_iter().chain(self.panel_wake()).min()
+        wall.into_iter()
+            .chain(self.panel_wake())
+            .chain(self.splash_wake())
+            .min()
     }
 
     /// Advances to the next frame of the animated wallpaper if it is due.
@@ -936,6 +945,9 @@ impl App {
 
     /// X button (□ / Y on Nintendo), X key or right click: close the focused store.
     pub fn secondary(&mut self) {
+        if self.splash.is_some() {
+            return;
+        }
         if self.reveal_focus() {
             return;
         }
@@ -1257,6 +1269,9 @@ impl App {
 
     /// Click: focuses; if it was already focused, activates it (opens the game, changes the option…).
     pub fn click(&mut self, wx: i32, wy: i32) {
+        if self.splash.is_some() {
+            return;
+        }
         let hit = self.hit_at(wx, wy);
         if self.panel.is_some() {
             match hit {
@@ -1316,6 +1331,9 @@ impl App {
     }
 
     pub fn toggle_settings(&mut self) {
+        if self.splash.is_some() {
+            return;
+        }
         if self.arranging.is_some() {
             return;
         }
@@ -1380,6 +1398,9 @@ impl App {
 
     /// Y / F5: rescans the games, or what the open page shows.
     pub fn refresh(&mut self) {
+        if self.splash.is_some() {
+            return;
+        }
         if self.wifi.is_some() {
             self.wifi_refresh();
         } else {
@@ -1389,7 +1410,7 @@ impl App {
 
     /// A button / Enter.
     pub fn confirm(&mut self) {
-        if self.reveal_focus() {
+        if self.splash.is_some() || self.reveal_focus() {
             return;
         }
         if self.panel.is_some() {
@@ -1410,6 +1431,9 @@ impl App {
 
     /// B button / Esc: goes back; on Home, Esc opens Settings.
     pub fn back(&mut self, from_keyboard: bool) {
+        if self.close_splash() {
+            return;
+        }
         if self.wifi.is_some() {
             return self.wifi_back();
         }
@@ -1431,7 +1455,7 @@ impl App {
     }
 
     pub fn step(&mut self, d: Dir) {
-        if self.reveal_focus() {
+        if self.splash.is_some() || self.reveal_focus() {
             return;
         }
         if self.panel.is_some() {
@@ -1458,12 +1482,14 @@ impl App {
         if cfg!(windows) && g.platform == "Steam" && !crate::platform::steam_active() {
             self.steam_launched = true;
         }
-        let tpl = if library::launch(&g) {
-            self.s.launching
+        if library::launch(&g) {
+            match self.games.iter().position(|x| x.id == g.id) {
+                Some(i) => self.game_started(i),
+                None => self.set_status(i18n::fill(self.s.launching, &g.name)),
+            }
         } else {
-            self.s.failed
-        };
-        self.set_status(i18n::fill(tpl, &g.name));
+            self.set_status(i18n::fill(self.s.failed, &g.name));
+        }
     }
 
     /// Downloads the art that games are missing, one game at a time, on a thread.
@@ -1540,6 +1566,7 @@ impl App {
             self.load_wallpaper();
         }
         self.dirty = true;
+        self.game_over();
         self.maybe_close_steam();
     }
 
@@ -1574,6 +1601,7 @@ impl App {
         self.poll_controls();
         self.poll_wifi();
         self.poll_metrics();
+        self.poll_splash();
         if !self.focused
             && !self.released
             && self
@@ -2155,6 +2183,7 @@ impl App {
         if self.settings.boot_animation && t < T_UI + 0.2 {
             self.draw_boot(&l, t);
         }
+        self.draw_splash(&l);
         self.canvas.present();
     }
 
