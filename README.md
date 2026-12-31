@@ -80,8 +80,9 @@ copy images to the `wallpapers` folder (next to `settings.json`; Settings → Wa
 
 ## Missing art
 
-The first time you launch a game that has no cover (Epic, Xbox, games added by hand…),
-LiteLauncher searches the Steam store for a game with **exactly the same name** and saves its
+The first time you launch a game that is missing its cover or background, LiteLauncher gets the
+art from the Steam store (Steam games by their id; the rest only if a game there has **exactly the
+same name**) and saves its
 art in the `art` folder next to `games.json`. Only the game's name is sent. It needs `curl`
 (included in Windows 10/11 and SteamOS). Games that are not on Steam keep the drawn fallback,
 and entries with platform `App` are never searched. Delete a game's folder in `art` to search
