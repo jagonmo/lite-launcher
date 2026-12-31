@@ -51,6 +51,8 @@ pub struct Settings {
     pub accent_sync: bool,
     /// Windows: close Steam when you come back from a Steam game, if LiteLauncher started it.
     pub close_steam: bool,
+    /// Windows: close the desktop (Explorer and Game Bar) when starting full screen.
+    pub console_on_start: bool,
     /// Favorite game ids in the user's order ("steam:620", "pc:<path>"…); the first is shown large.
     pub favorites: Vec<String>,
 }
@@ -67,6 +69,7 @@ impl Default for Settings {
             wallpaper: String::new(),
             accent_sync: false,
             close_steam: true,
+            console_on_start: false,
             favorites: Vec::new(),
         }
     }
@@ -83,6 +86,7 @@ fn to_json(s: &Settings) -> Value {
         "wallpaper": s.wallpaper,
         "accent_sync": s.accent_sync,
         "close_steam": s.close_steam,
+        "console_on_start": s.console_on_start,
         "favorites": s.favorites,
     })
 }
@@ -114,6 +118,7 @@ pub fn parse(text: &str) -> Settings {
             .to_owned(),
         accent_sync: b("accent_sync", d.accent_sync),
         close_steam: b("close_steam", d.close_steam),
+        console_on_start: b("console_on_start", d.console_on_start),
         favorites: v
             .get("favorites")
             .and_then(Value::as_array)

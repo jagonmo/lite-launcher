@@ -71,10 +71,10 @@ only lists networks with Location turned on.
 Resolution and refresh rate (Windows) are picked with left and right and applied with A;
 nothing is saved, so a restart brings the usual mode back (on a touch screen, tap the value to
 change it and the name to apply it). Power chooses between sleep,
-restart and shut down. The console mode switch closes the Windows desktop (Explorer) and Game
-Bar to free memory, and turning it off brings the desktop back. It does not survive a restart.
-While it is on there is no taskbar, touch keyboard or Game Bar; if LiteLauncher closes,
-Ctrl+Shift+Esc opens Task Manager, where `explorer` can be run.
+restart and shut down. **Switch to desktop** brings Explorer back and minimizes the launcher; the same row then offers
+to go back to console mode (press twice), which closes Explorer and Game Bar. With **Start in
+console mode** (Settings → Appearance, Windows, off by default) that happens on every full-screen
+start. If the desktop is gone and the launcher is closed, press Ctrl+Shift+Esc and run `explorer`.
 
 The bottom of the panel shows the memory in use, the processor load and the number of
 processes. "Save as reference" keeps the current reading (in `metrics.json`), and later
@@ -174,6 +174,7 @@ also edit by hand:
   "wallpaper": "builtin:aurora.webp",
   "accent_sync": true,
   "close_steam": true,
+  "console_on_start": false,
   "favorites": ["steam:620", "epic:Dove"]
 }
 ```

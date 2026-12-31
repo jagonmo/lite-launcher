@@ -127,6 +127,13 @@ impl App {
         }
     }
 
+    /// Full-screen start with "start in console mode" on: close the desktop.
+    pub fn enter_console_on_start(&mut self) {
+        if self.settings.console_on_start {
+            self.send_control(Cmd::Console(true));
+        }
+    }
+
     /// For `--screenshot --panel`: sample values, without touching the system.
     pub fn test_open_panel(&mut self) {
         self.panel = Some(Panel::new(Instant::now() - Duration::from_secs(1)));
@@ -370,11 +377,18 @@ impl App {
                 }
             }
             Row::Console => match self.controls.console {
-                // Closing the desktop asks twice; bringing it back does not.
+                // In console mode this leaves for the desktop, out of the way.
+                Some(true) => {
+                    self.close_panel();
+                    self.send_control(Cmd::Console(false));
+                    self.controls.console = Some(false);
+                    self.canvas.window_mut().minimize();
+                }
+                // Closing the desktop asks twice.
                 Some(false) if !armed => self.arm(),
-                Some(on) => {
-                    self.controls.console = Some(!on);
-                    self.send_control(Cmd::Console(!on));
+                Some(false) => {
+                    self.controls.console = Some(true);
+                    self.send_control(Cmd::Console(true));
                 }
                 None => {}
             },
@@ -503,7 +517,8 @@ impl App {
                 Row::Resolution => (s.resolution, None),
                 Row::Refresh => (s.refresh_rate, None),
                 Row::Console | Row::Power if armed && i == sel => (s.press_again, None),
-                Row::Console => (s.console_mode, None),
+                Row::Console if st.console == Some(false) => (s.console_mode, None),
+                Row::Console => (s.desktop_mode, None),
                 Row::Power => (s.power, None),
                 Row::Reference => (s.save_reference, None),
             };
@@ -537,17 +552,6 @@ impl App {
                     };
                     Some(format!("‹ {name} ›"))
                 }
-                Row::Console => match st.console {
-                    Some(v) => {
-                        let right = rx + rw - 24.0 * sc;
-                        if on {
-                            self.toggle_rim(right, y, rh, sc);
-                        }
-                        self.draw_toggle(right, y + rh / 2.0, v, sc, 1.0);
-                        None
-                    }
-                    None => Some("…".into()),
-                },
                 Row::Output => {
                     let name = st.outputs.get(st.output).map_or("…", |o| o.name.as_str());
                     // Whatever the label leaves free.
