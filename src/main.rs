@@ -5,6 +5,7 @@
 
 mod art;
 mod artfetch;
+mod controls;
 mod gfx;
 mod i18n;
 mod input;
@@ -201,7 +202,8 @@ fn handle(
             match button {
                 Button::A => app.confirm(),
                 Button::B => app.back(false),
-                Button::Start | Button::Back => app.toggle_settings(),
+                Button::Start => app.toggle_settings(),
+                Button::Back => app.toggle_panel(),
                 Button::Y => app.rescan(),
                 Button::X => app.secondary(),
                 b => {
@@ -291,6 +293,8 @@ fn handle(
                 app.confirm()
             } else if k == Keycode::F5 {
                 app.rescan()
+            } else if k == Keycode::Tab {
+                app.toggle_panel()
             } else if k == Keycode::X {
                 app.secondary()
             } else if k == Keycode::Escape || k == Keycode::Backspace {
@@ -651,6 +655,10 @@ fn main() {
         if has("--browse") {
             let dir = arg_after(&args, "--browse").filter(|v| !v.starts_with("--"));
             app.test_browse(dir.map(String::as_str));
+        }
+        // --panel: the quick panel with sample values.
+        if has("--panel") {
+            app.test_open_panel();
         }
         // --menu: game menu of the focused card; --arrange: arrange-favorites mode.
         if has("--menu") {

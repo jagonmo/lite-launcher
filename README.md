@@ -48,12 +48,20 @@ On Linux it uses the system SDL2 (`libsdl2-2.0-0` on Debian/Ubuntu; SteamOS alre
 | B (○ on PlayStation, A on Nintendo) | Esc / Backspace | Back |
 | Y (△, X on Nintendo) | F5                    | Rescan              |
 | X (□ on PlayStation, Y on Nintendo) | X key / right click | Game menu (play, favorite, arrange) · close the selected store |
+| View / Select (− on Nintendo) | Tab | Quick panel |
 | Menu / Start (＋ on Nintendo) | Esc on Home · gear ⚙ | Open or close Settings |
 | —                   | hover                  | Highlights the card or option as if chosen with the arrows; moving away turns it off |
 | —                   | click / tap on the bottom bar | The bottom buttons (Play, Settings…) can be pressed |
 
 On a touch screen, tap a game to open it, drag a row sideways or the page up and down to scroll
 (a flick keeps going), and drag up or down in Settings and the file browser to move through them.
+
+## Quick panel
+
+View / Select (Tab on a keyboard, or a tap on the clock and status icons) opens a panel with
+volume, screen brightness, Wi-Fi, Bluetooth, sleep, restart and shut down. Left and right move
+the sliders; A on volume mutes. Restart and shut down ask for a second press. Volume,
+brightness and the radios work on Windows; on Linux only the power actions do.
 
 ## Favorites
 

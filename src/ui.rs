@@ -8,6 +8,7 @@
 #![allow(clippy::too_many_arguments)]
 
 use crate::art::{Kind, Loaded, Loader, Request};
+use crate::controls;
 use crate::gfx;
 use crate::i18n::{self, Strings};
 use crate::input::InputKind;
@@ -31,6 +32,7 @@ use std::time::{Duration, Instant};
 
 mod file_browser;
 mod game_menu;
+mod panel;
 mod settings_view;
 mod touch;
 
@@ -315,6 +317,8 @@ pub enum Btn {
     Refresh,
     Back,
     Menu,
+    /// View / Select: the quick panel.
+    Panel,
     /// X on Xbox, □ on PlayStation, Y on Nintendo: close a store.
     Close,
 }
@@ -339,6 +343,10 @@ pub enum Hit {
     Hue,
     /// Option in the per-game menu.
     MenuItem(usize),
+    /// Row of the quick panel.
+    PanelRow(usize),
+    /// Clock and status icons: open the quick panel.
+    Status,
     /// Row of the file browser.
     BrowserRow(usize),
     /// Bottom bar button (can be pressed with the mouse or touch screen).
@@ -412,6 +420,11 @@ pub struct App {
     page_target: f32,
     /// The finger currently on the screen.
     touch: Option<touch::Touch>,
+    /// The quick panel, when open; its worker starts the first time.
+    panel: Option<panel::Panel>,
+    controls: controls::State,
+    control_ch: (Sender<controls::State>, Receiver<controls::State>),
+    control_tx: Option<Sender<controls::Cmd>>,
 
     bg_key: Option<String>,
     bg_prev: Option<String>,
@@ -541,6 +554,10 @@ impl App {
             row_target: Vec::new(),
             page_scroll: 0.0,
             touch: None,
+            panel: None,
+            controls: Default::default(),
+            control_ch: std::sync::mpsc::channel(),
+            control_tx: None,
             page_target: 0.0,
             bg_key: None,
             bg_prev: None,
@@ -911,7 +928,7 @@ impl App {
         if self.reveal_focus() {
             return;
         }
-        if self.screen != Screen::Home || self.arranging.is_some() {
+        if self.screen != Screen::Home || self.arranging.is_some() || self.panel.is_some() {
             return;
         }
         if self.menu.is_some() {
@@ -927,6 +944,9 @@ impl App {
 
     /// Right click on a store icon: close it.
     pub fn right_click(&mut self, wx: i32, wy: i32) {
+        if self.panel.is_some() {
+            return self.close_panel();
+        }
         if self.screen != Screen::Home || self.arranging.is_some() {
             return;
         }
@@ -1197,6 +1217,12 @@ impl App {
             self.mouse_away = hit.is_none();
             self.dirty = true;
         }
+        if self.panel.is_some() {
+            if let Some(Hit::PanelRow(i)) = hit {
+                self.panel_hover(i);
+            }
+            return;
+        }
         if self.menu.is_some() {
             if let Some(Hit::MenuItem(i)) = hit {
                 self.menu_hover(i);
@@ -1218,6 +1244,17 @@ impl App {
     /// Click: focuses; if it was already focused, activates it (opens the game, changes the option…).
     pub fn click(&mut self, wx: i32, wy: i32) {
         let hit = self.hit_at(wx, wy);
+        if self.panel.is_some() {
+            match hit {
+                Some((Hit::PanelRow(i), r)) => {
+                    let (x, _) = self.to_px(wx, wy);
+                    self.panel_click(i, (x - r.0) / r.2.max(1.0));
+                }
+                Some((Hit::Foot(b), _)) => self.press(b),
+                _ => self.close_panel(), // click outside the panel
+            }
+            return;
+        }
         if self.menu.is_some() {
             match hit {
                 Some((Hit::MenuItem(i), _)) => {
@@ -1240,6 +1277,7 @@ impl App {
         }
         match (self.screen, hit) {
             (_, Hit::Gear) => self.toggle_settings(),
+            (Screen::Home, Hit::Status) => self.toggle_panel(),
             (_, Hit::Foot(b)) => self.press(b),
             (Screen::Home, Hit::Card(f)) => {
                 if self.focus == Some(f) {
@@ -1267,6 +1305,7 @@ impl App {
         if self.arranging.is_some() {
             return;
         }
+        self.panel = None;
         self.menu = None;
         self.screen = match self.screen {
             Screen::Home => {
@@ -1315,6 +1354,7 @@ impl App {
             Btn::Refresh => self.rescan(),
             Btn::Back => self.back(false),
             Btn::Menu => self.toggle_settings(),
+            Btn::Panel => self.toggle_panel(),
             Btn::Close => self.secondary(),
         }
         self.dirty = true;
@@ -1324,6 +1364,9 @@ impl App {
     pub fn confirm(&mut self) {
         if self.reveal_focus() {
             return;
+        }
+        if self.panel.is_some() {
+            return self.panel_confirm();
         }
         if self.menu.is_some() {
             return self.menu_confirm();
@@ -1340,6 +1383,9 @@ impl App {
 
     /// B button / Esc: goes back; on Home, Esc opens Settings.
     pub fn back(&mut self, from_keyboard: bool) {
+        if self.panel.is_some() {
+            return self.close_panel();
+        }
         if self.menu.is_some() {
             return self.close_menu();
         }
@@ -1357,6 +1403,9 @@ impl App {
     pub fn step(&mut self, d: Dir) {
         if self.reveal_focus() {
             return;
+        }
+        if self.panel.is_some() {
+            return self.panel_step(d);
         }
         if self.menu.is_some() {
             return self.menu_step(d);
@@ -1436,6 +1485,7 @@ impl App {
     pub fn focus_lost(&mut self) {
         self.focused = false;
         self.unfocused_at = Some(Instant::now());
+        self.panel = None;
     }
 
     fn release_memory(&mut self) {
@@ -1490,6 +1540,7 @@ impl App {
 
     /// Collects what the threads finished loading and the network state.
     pub fn poll_background(&mut self) {
+        self.poll_controls();
         if !self.focused
             && !self.released
             && self
@@ -1700,6 +1751,9 @@ impl App {
             (_, Btn::Refresh) => "Y",
             (_, Btn::Back) => "B",
             (_, Btn::Menu) => "",
+            (InputKind::Keyboard, Btn::Panel) => "Tab",
+            (InputKind::Nintendo, Btn::Panel) => "−",
+            (_, Btn::Panel) => "",
             (InputKind::Keyboard, Btn::Close) => "X",
             (InputKind::Nintendo, Btn::Close) => "Y",
             (_, Btn::Close) => "X",
@@ -1753,12 +1807,26 @@ impl App {
             }
             return w;
         }
+        // View / Select: two overlapping windows.
+        if b == Btn::Panel && self.input != InputKind::Nintendo {
+            let (bw, bh, o) = (d * 0.30, d * 0.24, d * 0.11);
+            let t = (d * 0.06).max(1.5);
+            let (cx, cy) = (x + (d - bw - o) / 2.0, y + (d - bh - o) / 2.0);
+            for (ox, oy) in [(cx, cy), (cx + o, cy + o)] {
+                fill(&mut self.canvas, ox, oy, bw, t, neutral, a);
+                fill(&mut self.canvas, ox, oy + bh - t, bw, t, neutral, a);
+                fill(&mut self.canvas, ox, oy, t, bh, neutral, a);
+                fill(&mut self.canvas, ox + bw - t, oy, t, bh, neutral, a);
+            }
+            return w;
+        }
         if self.input == InputKind::PlayStation {
             let (icon, col) = match b {
                 Btn::Confirm => (&mut self.icons.ps_cross, (110, 160, 235)),
                 Btn::Refresh => (&mut self.icons.ps_triangle, (60, 200, 160)),
                 Btn::Back | Btn::Menu => (&mut self.icons.ps_circle, (235, 100, 100)),
                 Btn::Close => (&mut self.icons.ps_square, (215, 130, 200)),
+                Btn::Panel => return w, // drawn above
             };
             let i = d * 0.13;
             blit(
@@ -2046,6 +2114,7 @@ impl App {
         }
         if self.screen == Screen::Home {
             self.draw_menu(&l);
+            self.draw_panel(&l);
         }
         self.draw_footer(&l, ui_t);
 
@@ -2379,6 +2448,9 @@ impl App {
         let (tw, th) = self.text_size(&clock, 28.0 * sc, false);
         x -= tw + 22.0 * sc;
         self.draw_text(&clock, 28.0 * sc, false, None, x, cy - th / 2.0, WHITE, p);
+        // Tapping the clock or the status icons opens the quick panel.
+        self.hits
+            .push((Hit::Status, (x, cy - 34.0 * sc, l.w - l.m - x, 68.0 * sc)));
         // Settings gear (mouse click; with a controller: Menu button).
         let gs = 36.0 * sc;
         x -= gs + 26.0 * sc;
@@ -2475,7 +2547,7 @@ impl App {
         let mut x = l.w - l.m;
         let d = 38.0 * sc;
         let items: Vec<(Btn, &str)> = match self.screen {
-            Screen::Home if self.menu.is_some() => {
+            Screen::Home if self.menu.is_some() || self.panel.is_some() => {
                 vec![(Btn::Confirm, s.select), (Btn::Back, s.close)]
             }
             Screen::Home if self.arranging.is_some() => {
@@ -2494,6 +2566,7 @@ impl App {
                     (Btn::Confirm, s.play),
                     (Btn::Close, s.options),
                     (Btn::Refresh, s.refresh),
+                    (Btn::Panel, s.quick_panel),
                     (Btn::Menu, s.settings),
                 ],
             },
