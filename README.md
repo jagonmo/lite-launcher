@@ -80,7 +80,7 @@ copy images to the `wallpapers` folder (next to `settings.json`; Settings → Wa
 
 ## Missing art
 
-The first time you launch a game that is missing its cover or background, LiteLauncher gets the
+When the library is scanned, games missing their cover or background get their
 art from the Steam store (Steam games by their id; the rest only if a game there has **exactly the
 same name**) and saves its
 art in the `art` folder next to `games.json`. Only the game's name is sent. It needs `curl`
