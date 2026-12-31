@@ -6,6 +6,7 @@
 mod adlx;
 mod art;
 mod artfetch;
+mod bt;
 mod controls;
 mod gfx;
 mod i18n;
@@ -689,6 +690,7 @@ fn main() {
             app.test_open_panel();
             match arg_after(&args, "--panel").map(String::as_str) {
                 Some("wifi") => app.test_open_wifi(false),
+                Some("bt") => app.test_open_bt(),
                 Some("keyboard") => app.test_open_wifi(true),
                 _ => {}
             }
