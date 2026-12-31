@@ -63,6 +63,19 @@ volume, audio output, screen brightness, Wi-Fi, Bluetooth, sleep, restart and sh
 the sliders and switch the audio output; A on volume mutes. Restart and shut down ask for a second press. Volume,
 the audio output, brightness and the radios work on Windows; on Linux only the power actions do.
 
+Right on Wi-Fi (or a tap outside its switch) lists the networks, on Windows. Saved and open
+networks connect right away; others ask for the password with an on-screen keyboard (X
+deletes, Y is shift, Start connects, B goes back; a physical keyboard works too). Windows 11
+only lists networks with Location turned on.
+
+Resolution and refresh rate (Windows) are picked with left and right and applied with A;
+nothing is saved, so a restart brings the usual mode back (on a touch screen, tap the value to
+change it and the name to apply it). Power chooses between sleep,
+restart and shut down. The console mode switch closes the Windows desktop (Explorer) and Game
+Bar to free memory, and turning it off brings the desktop back. It does not survive a restart.
+While it is on there is no taskbar, touch keyboard or Game Bar; if LiteLauncher closes,
+Ctrl+Shift+Esc opens Task Manager, where `explorer` can be run.
+
 The bottom of the panel shows the memory in use, the processor load and the number of
 processes. "Save as reference" keeps the current reading (in `metrics.json`), and later
 readings show the difference, to check whether a change to the system helped.

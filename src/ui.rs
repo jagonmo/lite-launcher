@@ -32,9 +32,11 @@ use std::time::{Duration, Instant};
 
 mod file_browser;
 mod game_menu;
+mod keyboard;
 mod panel;
 mod settings_view;
 mod touch;
+mod wifi_view;
 
 pub type Rgb = (u8, u8, u8);
 const BG: Rgb = (10, 12, 18);
@@ -425,6 +427,10 @@ pub struct App {
     controls: controls::State,
     control_ch: (Sender<controls::State>, Receiver<controls::State>),
     control_tx: Option<Sender<controls::Cmd>>,
+    /// The Wi-Fi page of the panel, when open, and its worker.
+    wifi: Option<wifi_view::WifiPage>,
+    wifi_ch: (Sender<crate::wifi::Msg>, Receiver<crate::wifi::Msg>),
+    wifi_tx: Option<Sender<crate::wifi::Cmd>>,
 
     bg_key: Option<String>,
     bg_prev: Option<String>,
@@ -558,6 +564,9 @@ impl App {
             controls: Default::default(),
             control_ch: std::sync::mpsc::channel(),
             control_tx: None,
+            wifi: None,
+            wifi_ch: std::sync::mpsc::channel(),
+            wifi_tx: None,
             page_target: 0.0,
             bg_key: None,
             bg_prev: None,
@@ -929,6 +938,9 @@ impl App {
     pub fn secondary(&mut self) {
         if self.reveal_focus() {
             return;
+        }
+        if self.typing() {
+            return self.type_delete();
         }
         if self.screen != Screen::Home || self.arranging.is_some() || self.panel.is_some() {
             return;
@@ -1307,6 +1319,10 @@ impl App {
         if self.arranging.is_some() {
             return;
         }
+        if self.typing() {
+            return self.type_done();
+        }
+        self.wifi = None;
         self.panel = None;
         self.menu = None;
         self.screen = match self.screen {
@@ -1362,6 +1378,15 @@ impl App {
         self.dirty = true;
     }
 
+    /// Y / F5: rescans the games, or what the open page shows.
+    pub fn refresh(&mut self) {
+        if self.wifi.is_some() {
+            self.wifi_refresh();
+        } else {
+            self.rescan();
+        }
+    }
+
     /// A button / Enter.
     pub fn confirm(&mut self) {
         if self.reveal_focus() {
@@ -1385,6 +1410,9 @@ impl App {
 
     /// B button / Esc: goes back; on Home, Esc opens Settings.
     pub fn back(&mut self, from_keyboard: bool) {
+        if self.wifi.is_some() {
+            return self.wifi_back();
+        }
         if self.panel.is_some() {
             return self.close_panel();
         }
@@ -1488,6 +1516,7 @@ impl App {
         self.focused = false;
         self.unfocused_at = Some(Instant::now());
         self.panel = None;
+        self.wifi = None;
     }
 
     fn release_memory(&mut self) {
@@ -1543,6 +1572,7 @@ impl App {
     /// Collects what the threads finished loading and the network state.
     pub fn poll_background(&mut self) {
         self.poll_controls();
+        self.poll_wifi();
         self.poll_metrics();
         if !self.focused
             && !self.released
