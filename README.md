@@ -52,6 +52,9 @@ On Linux it uses the system SDL2 (`libsdl2-2.0-0` on Debian/Ubuntu; SteamOS alre
 | —                   | hover                  | Highlights the card or option as if chosen with the arrows; moving away turns it off |
 | —                   | click / tap on the bottom bar | The bottom buttons (Play, Settings…) can be pressed |
 
+On a touch screen, tap a game to open it, drag a row sideways or the page up and down to scroll
+(a flick keeps going), and drag up or down in Settings and the file browser to move through them.
+
 ## Favorites
 
 Press X on a game (X key or right click with a mouse) to open its menu:

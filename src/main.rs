@@ -50,6 +50,8 @@ struct Input {
     stick: Option<Dir>,
     next_repeat: Instant,
     left: (i32, i32),
+    /// The finger being followed on a touch screen.
+    finger: Option<i64>,
 }
 
 fn key_dir(k: Keycode) -> Option<Dir> {
@@ -169,6 +171,8 @@ fn handle(
             }
             WindowEvent::FocusLost => {
                 app.focus_lost();
+                app.touch_cancel();
+                inp.finger = None;
                 inp.held = None;
                 inp.stick = None;
             }
@@ -249,6 +253,28 @@ fn handle(
             used(app, mouse, InputKind::Keyboard, true);
             app.right_click(x, y);
         }
+        // Only the first finger counts; its coordinates go from 0 to 1 across the window.
+        Event::FingerDown {
+            finger_id, x, y, ..
+        } if inp.finger.is_none() => {
+            used(app, mouse, InputKind::Keyboard, false);
+            inp.finger = Some(finger_id);
+            let (x, y) = app.window_point(x, y);
+            app.touch_down(x, y);
+        }
+        Event::FingerMotion {
+            finger_id, x, y, ..
+        } if inp.finger == Some(finger_id) => {
+            let (x, y) = app.window_point(x, y);
+            app.touch_move(x, y);
+        }
+        Event::FingerUp {
+            finger_id, x, y, ..
+        } if inp.finger == Some(finger_id) => {
+            inp.finger = None;
+            let (x, y) = app.window_point(x, y);
+            app.touch_up(x, y);
+        }
         Event::MouseWheel { y, .. } if y != 0 => {
             used(app, mouse, InputKind::Keyboard, true);
             app.step(if y > 0 { Dir::Up } else { Dir::Down });
@@ -301,6 +327,7 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
         stick: None,
         next_repeat: Instant::now(),
         left: (0, 0),
+        finger: None,
     };
     let mut next_minute = Instant::now() + until_next_minute();
     // LITELAUNCHER_TRACE=1: prints why each frame is redrawn (power-usage diagnostics).
@@ -495,6 +522,7 @@ fn main() {
     sdl2::hint::set("SDL_RENDER_SCALE_QUALITY", "1"); // smooth scaling (blurred background)
 
     sdl2::hint::set("SDL_FORCE_RAISEWINDOW", "1"); // lets `raise` work on Windows
+    sdl2::hint::set("SDL_TOUCH_MOUSE_EVENTS", "0"); // touches are handled as such, to scroll
 
     let sdl = sdl2::init().unwrap_or_else(|e| fail(&e));
     let video = sdl.video().unwrap_or_else(|e| fail(&e));

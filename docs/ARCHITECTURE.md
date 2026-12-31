@@ -57,6 +57,7 @@ At rest nothing should be printed.
 | X / X key / right click | `secondary()` / `right_click()` (close store) |
 | Start / Back | `toggle_settings()` |
 | Mouse motion | `hover()` |
+| Touch | `touch_down/move/up()` (`ui/touch.rs`): tap = click, drag = scroll, flick keeps going |
 | File dropped on the window | `library::custom::add` → `games.json` |
 | `FocusGained` | `focus_regained()` (reload if memory was released, maybe close Steam), `rescan()` on a thread, refresh stores |
 | `FocusLost` | `focus_lost()`: after 8 s without focus, `release_memory()` drops the texture caches; releases held directions |

@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 mod file_browser;
 mod game_menu;
 mod settings_view;
+mod touch;
 
 pub type Rgb = (u8, u8, u8);
 const BG: Rgb = (10, 12, 18);
@@ -409,6 +410,8 @@ pub struct App {
     row_target: Vec<f32>,
     page_scroll: f32,
     page_target: f32,
+    /// The finger currently on the screen.
+    touch: Option<touch::Touch>,
 
     bg_key: Option<String>,
     bg_prev: Option<String>,
@@ -537,6 +540,7 @@ impl App {
             row_scroll: Vec::new(),
             row_target: Vec::new(),
             page_scroll: 0.0,
+            touch: None,
             page_target: 0.0,
             bg_key: None,
             bg_prev: None,
@@ -1154,6 +1158,12 @@ impl App {
             self.input = k;
             self.dirty = true;
         }
+    }
+
+    /// Window position of a touch given as fractions of the window.
+    pub fn window_point(&self, x: f32, y: f32) -> (i32, i32) {
+        let (w, h) = self.canvas.window().size();
+        ((x * w as f32) as i32, (y * h as f32) as i32)
     }
 
     fn to_px(&self, wx: i32, wy: i32) -> (f32, f32) {
