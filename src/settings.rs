@@ -53,9 +53,9 @@ pub struct Settings {
     pub close_steam: bool,
     /// Windows: close the desktop (Explorer and Game Bar) when starting full screen.
     pub console_on_start: bool,
-    /// Windows: screen size and refresh rate while a game runs; `None` leaves the screen's.
+    /// Windows: screen size and frame rate limit while a game runs; `None` changes nothing.
     pub game_resolution: Option<(u32, u32)>,
-    pub game_refresh: Option<u32>,
+    pub game_fps: Option<u32>,
     /// Favorite game ids in the user's order ("steam:620", "pc:<path>"…); the first is shown large.
     pub favorites: Vec<String>,
 }
@@ -74,7 +74,7 @@ impl Default for Settings {
             close_steam: true,
             console_on_start: false,
             game_resolution: None,
-            game_refresh: None,
+            game_fps: None,
             favorites: Vec::new(),
         }
     }
@@ -93,7 +93,7 @@ fn to_json(s: &Settings) -> Value {
         "close_steam": s.close_steam,
         "console_on_start": s.console_on_start,
         "game_resolution": s.game_resolution.map(|(w, h)| format!("{w}x{h}")),
-        "game_refresh": s.game_refresh,
+        "game_fps": s.game_fps,
         "favorites": s.favorites,
     })
 }
@@ -131,8 +131,8 @@ pub fn parse(text: &str) -> Settings {
             .and_then(Value::as_str)
             .and_then(|t| t.split_once('x'))
             .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))),
-        game_refresh: v
-            .get("game_refresh")
+        game_fps: v
+            .get("game_fps")
             .and_then(Value::as_u64)
             .and_then(|n| u32::try_from(n).ok())
             .filter(|&n| n > 0),

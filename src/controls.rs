@@ -20,6 +20,8 @@ pub struct State {
     pub mode: Option<Mode>,
     /// Console mode: the Windows desktop (Explorer) and Game Bar are closed.
     pub console: Option<bool>,
+    /// Whether games can be limited to a frame rate (AMD driver).
+    pub fps_limit: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -80,10 +82,10 @@ pub enum Cmd {
     Brightness(u8),
     Wifi(bool),
     Bluetooth(bool),
-    /// Screen mode for a game; `None` keeps the current size or refresh rate.
+    /// Screen size and frame rate limit for a game; `None` leaves each as it is.
     GameDisplay {
         size: Option<(u32, u32)>,
-        hz: Option<u32>,
+        fps: Option<u32>,
     },
     /// Back to the screen mode of the desktop.
     NativeDisplay,
@@ -91,24 +93,6 @@ pub enum Cmd {
     Sleep,
     Restart,
     Shutdown,
-}
-
-/// The mode a game should run in: what was chosen over what the screen shows now.
-pub fn game_mode(
-    modes: &[Mode],
-    now: Mode,
-    size: Option<(u32, u32)>,
-    hz: Option<u32>,
-) -> Option<Mode> {
-    let base = match size {
-        Some(s) => with_size(modes, now, s)?,
-        None => now,
-    };
-    let rates = rates(modes, (base.width, base.height));
-    Some(match hz.filter(|h| rates.contains(h)) {
-        Some(hz) => Mode { hz, ..base },
-        None => base,
-    })
 }
 
 /// Drops the commands a later one of the same kind replaces (a held arrow sends many).
@@ -148,6 +132,8 @@ pub fn spawn(tx: Sender<State>, wake: impl Fn() + Send + 'static) -> Sender<Cmd>
 fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
     let mut os = os::Os::new();
     let mut st = State::default();
+    // A limit left behind by a crash or a restart while playing.
+    crate::adlx::restore();
     while let Ok(first) = rx.recv() {
         let mut cmds = vec![first];
         cmds.extend(rx.try_iter());
@@ -159,6 +145,7 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                     os.read_outputs(&mut st);
                     os.read_display(&mut st);
                     send(st.clone());
+                    st.fps_limit = Some(crate::adlx::available());
                     os.read_rest(&mut st);
                     send(st.clone());
                 }
@@ -186,9 +173,15 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                         send(st.clone());
                     }
                 }
-                Cmd::GameDisplay { size, hz } => {
+                Cmd::GameDisplay { size, fps } => {
+                    if let Some(fps) = fps {
+                        crate::adlx::limit(fps);
+                    }
                     os.read_display(&mut st);
-                    let mode = st.mode.and_then(|now| game_mode(&st.modes, now, size, hz));
+                    let mode = st
+                        .mode
+                        .zip(size)
+                        .and_then(|(now, s)| with_size(&st.modes, now, s));
                     if let Some(mode) = mode.filter(|m| Some(*m) != st.mode) {
                         os.set_display(mode);
                         os.read_display(&mut st);
@@ -196,6 +189,7 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                     send(st.clone());
                 }
                 Cmd::NativeDisplay => {
+                    crate::adlx::restore();
                     os.reset_display();
                     os.read_display(&mut st); // what really happened
                     send(st.clone());
