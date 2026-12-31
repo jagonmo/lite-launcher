@@ -76,6 +76,8 @@ to go back to console mode (press twice), which closes Explorer and Game Bar. Wi
 console mode** (Settings → Appearance, Windows, off by default) that happens on every full-screen
 start. If the desktop is gone and the launcher is closed, press Ctrl+Shift+Esc and run `explorer`.
 
+The panel floats over the right side and shows the time and battery at the top.
+
 The bottom of the panel shows the memory in use, the processor load and the number of
 processes. "Save as reference" keeps the current reading (in `metrics.json`), and later
 readings show the difference, to check whether a change to the system helped.
