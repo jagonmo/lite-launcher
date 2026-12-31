@@ -307,7 +307,7 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
 
     loop {
         app.poll_background();
-        if app.focused && (app.dirty || app.animating) {
+        if (app.focused || app.booting()) && (app.dirty || app.animating) {
             if trace {
                 eprintln!(
                     "render t={:.2}: dirty={} animating={} why={:?}",
@@ -318,13 +318,19 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
                 );
             }
             app.dirty = false;
+            let was_booting = app.booting();
             app.render();
+            // Something took the focus during startup: ask for it back, once, so the
+            // controller works without switching windows by hand.
+            if was_booting && !app.booting() && !app.focused {
+                app.canvas.window_mut().raise();
+            }
         }
 
         // Wait for the next event. While animating: ~60 fps; otherwise sleep until needed.
         let now = Instant::now();
         let mut timeout = next_minute.saturating_duration_since(now);
-        if app.focused && app.animating {
+        if (app.focused || app.booting()) && app.animating {
             timeout = timeout.min(Duration::from_millis(16));
         }
         if inp.held.is_some() {
@@ -486,6 +492,8 @@ fn main() {
     sdl2::hint::set("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2"); // native resolution
     sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0"); // ignore the controller while in game
     sdl2::hint::set("SDL_RENDER_SCALE_QUALITY", "1"); // smooth scaling (blurred background)
+
+    sdl2::hint::set("SDL_FORCE_RAISEWINDOW", "1"); // lets `raise` work on Windows
 
     let sdl = sdl2::init().unwrap_or_else(|e| fail(&e));
     let video = sdl.video().unwrap_or_else(|e| fail(&e));
