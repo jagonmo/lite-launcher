@@ -68,6 +68,10 @@ networks connect right away; others ask for the password with an on-screen keybo
 deletes, Y is shift, Start connects, B goes back; a physical keyboard works too). Windows 11
 only lists networks with Location turned on.
 
+Right on the Bluetooth row (Windows) lists paired and nearby devices, classic and low energy.
+A pairs the selected one (if it shows a code, type it on the device) and, on a paired one,
+forgets it after a second press. Y searches again; put the device in pairing mode first.
+
 **Game resolution** (Windows) and **game FPS limit** (30, 45, 60, 75, 90 or 120; AMD GPUs,
 through the driver's own limiter) are picked with left and right. They apply when a game starts
 and are undone when you return, so the launcher stays sharp. Power chooses between sleep,

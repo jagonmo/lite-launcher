@@ -30,6 +30,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod bt_view;
 mod file_browser;
 mod game_menu;
 mod keyboard;
@@ -434,6 +435,9 @@ pub struct App {
     wifi: Option<wifi_view::WifiPage>,
     wifi_ch: (Sender<crate::wifi::Msg>, Receiver<crate::wifi::Msg>),
     wifi_tx: Option<Sender<crate::wifi::Cmd>>,
+    bt: Option<bt_view::BtPage>,
+    bt_ch: (Sender<crate::bt::Msg>, Receiver<crate::bt::Msg>),
+    bt_tx: Option<Sender<crate::bt::Cmd>>,
 
     bg_key: Option<String>,
     bg_prev: Option<String>,
@@ -573,6 +577,9 @@ impl App {
             wifi: None,
             wifi_ch: std::sync::mpsc::channel(),
             wifi_tx: None,
+            bt: None,
+            bt_ch: std::sync::mpsc::channel(),
+            bt_tx: None,
             page_target: 0.0,
             bg_key: None,
             bg_prev: None,
@@ -1343,6 +1350,7 @@ impl App {
             return self.type_done();
         }
         self.wifi = None;
+        self.bt = None;
         self.panel = None;
         self.menu = None;
         self.screen = match self.screen {
@@ -1404,7 +1412,9 @@ impl App {
         if self.splash.is_some() {
             return;
         }
-        if self.wifi.is_some() {
+        if self.bt.is_some() {
+            self.bt_refresh();
+        } else if self.wifi.is_some() {
             self.wifi_refresh();
         } else {
             self.rescan();
@@ -1436,6 +1446,9 @@ impl App {
     pub fn back(&mut self, from_keyboard: bool) {
         if self.close_splash() {
             return;
+        }
+        if self.bt.is_some() {
+            return self.bt_back();
         }
         if self.wifi.is_some() {
             return self.wifi_back();
@@ -1546,6 +1559,7 @@ impl App {
         self.unfocused_at = Some(Instant::now());
         self.panel = None;
         self.wifi = None;
+        self.bt = None;
     }
 
     fn release_memory(&mut self) {
@@ -1603,6 +1617,7 @@ impl App {
     pub fn poll_background(&mut self) {
         self.poll_controls();
         self.poll_wifi();
+        self.poll_bt();
         self.poll_metrics();
         self.poll_splash();
         if !self.focused

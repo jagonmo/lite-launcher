@@ -126,6 +126,7 @@ impl App {
 
     pub(super) fn close_panel(&mut self) {
         self.wifi = None;
+        self.bt = None;
         if self.panel.take().is_some() {
             self.dirty = true;
         }
@@ -233,6 +234,9 @@ impl App {
         if self.wifi.is_some() {
             return self.wifi_step(d);
         }
+        if self.bt.is_some() {
+            return self.bt_step(d);
+        }
         let Some(p) = self.panel.as_mut() else { return };
         match d {
             Dir::Up => p.sel = p.sel.saturating_sub(1),
@@ -249,6 +253,7 @@ impl App {
                         self.dirty = true;
                     }
                     Row::Wifi if up => self.open_wifi(),
+                    Row::Bluetooth if up => self.open_bt(),
                     Row::Volume => {
                         if let Some(v) = self.controls.volume {
                             self.set_level(row, slide(v, up, 5, 0));
@@ -379,6 +384,9 @@ impl App {
     }
 
     pub(super) fn panel_confirm(&mut self) {
+        if self.bt.is_some() {
+            return self.bt_confirm();
+        }
         if self.wifi.is_some() {
             return self.wifi_confirm();
         }
@@ -447,6 +455,9 @@ impl App {
         if self.wifi.is_some() {
             return self.wifi_hover(i);
         }
+        if self.bt.is_some() {
+            return self.bt_hover(i);
+        }
         if let Some(p) = self.panel.as_mut() {
             if p.sel != i && i < ROWS.len() {
                 p.sel = i;
@@ -459,12 +470,18 @@ impl App {
     /// Click or tap on row `i`; `at` is the horizontal position within it (0 to 1).
     pub(super) fn panel_click(&mut self, i: usize, at: f32) {
         self.panel_hover(i);
+        if self.bt.is_some() {
+            return self.bt_confirm();
+        }
         if self.wifi.is_some() {
             return self.wifi_confirm();
         }
         // The switch toggles; the rest of the Wi-Fi row opens the networks.
         if ROWS.get(i) == Some(&Row::Wifi) && at < 0.8 {
             return self.open_wifi();
+        }
+        if ROWS.get(i) == Some(&Row::Bluetooth) && at < 0.8 {
+            return self.open_bt();
         }
         let Some(&row) = ROWS.get(i) else { return };
         // Touch has no left and right: tapping the value changes it, the name applies it.
@@ -489,11 +506,12 @@ impl App {
     /// What left and right do on the selected row, for the footer.
     pub(super) fn panel_adjust_label(&self) -> Option<&'static str> {
         let p = self.panel.as_ref()?;
-        if self.wifi.is_some() || self.mouse_away {
+        if self.wifi.is_some() || self.bt.is_some() || self.mouse_away {
             return None;
         }
         match ROWS[p.sel] {
             Row::Wifi => Some(self.s.networks),
+            Row::Bluetooth => Some(self.s.devices),
             Row::Volume
             | Row::Output
             | Row::Brightness
@@ -527,6 +545,9 @@ impl App {
         self.draw_card(x0, top, w, l.h - top - bottom, sc, te);
         if self.wifi.is_some() {
             return self.draw_wifi(x0, w, sc);
+        }
+        if self.bt.is_some() {
+            return self.draw_bt(x0, w, sc);
         }
         let pad = 48.0 * sc;
         self.draw_text(
@@ -583,7 +604,7 @@ impl App {
                 Row::Output => (s.audio_output, None),
                 Row::Brightness => (s.brightness, st.brightness),
                 Row::Wifi => ("Wi-Fi  ›", None),
-                Row::Bluetooth => ("Bluetooth", None),
+                Row::Bluetooth => ("Bluetooth  ›", None),
                 Row::Resolution => (s.resolution, None),
                 Row::Fps => (s.fps_limit, None),
                 Row::Console | Row::Power if armed && i == sel => (s.press_again, None),
