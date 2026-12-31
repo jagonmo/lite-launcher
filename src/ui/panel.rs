@@ -837,7 +837,7 @@ impl App {
         let result = match self.overlay_attempt {
             None => "—",
             Some(a) if !a.in_front => s.behind_game,
-            Some(a) if a.exclusive => s.over_exclusive,
+            Some(a) if a.minimized => s.over_exclusive,
             Some(_) => s.in_front,
         };
         let line = format!("{}: {result}", s.over_game);
