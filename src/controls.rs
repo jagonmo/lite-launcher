@@ -22,6 +22,8 @@ pub struct State {
     pub console: Option<bool>,
     /// Whether games can be limited to a frame rate (AMD driver).
     pub fps_limit: Option<bool>,
+    /// Whether the ASUS performance modes can be chosen.
+    pub performance: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -90,6 +92,7 @@ pub enum Cmd {
     /// Back to the screen mode of the desktop.
     NativeDisplay,
     Console(bool),
+    Performance(crate::asus::Mode),
     Sleep,
     Restart,
     Shutdown,
@@ -146,6 +149,7 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                     os.read_display(&mut st);
                     send(st.clone());
                     st.fps_limit = Some(crate::adlx::available());
+                    st.performance = Some(crate::asus::available());
                     os.read_rest(&mut st);
                     send(st.clone());
                 }
@@ -198,6 +202,12 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                     os.set_console(on);
                     os.read_display(&mut st);
                     send(st.clone());
+                }
+                Cmd::Performance(mode) => {
+                    if !crate::asus::set(mode) {
+                        st.performance = Some(false);
+                        send(st.clone());
+                    }
                 }
                 Cmd::Brightness(v) => {
                     os.set_brightness(v);

@@ -6,6 +6,7 @@
 mod adlx;
 mod art;
 mod artfetch;
+mod asus;
 mod bt;
 mod controls;
 mod gfx;
@@ -633,7 +634,7 @@ fn main() {
         app.rescan(); // the scan runs while the boot animation plays
     }
     if !windowed && !has("--demo") && !has("--screenshot") {
-        app.enter_console_on_start();
+        app.apply_on_start();
     }
 
     // --screenshot <file.bmp> [--at <sec>] [--focus feature|side:N|row:R:C]: one frame and exit.
