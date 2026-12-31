@@ -8,7 +8,7 @@ use crate::metrics::{self, CpuTimes, Sample};
 
 /// Frame rates games can be limited to.
 const FPS: [u32; 6] = [30, 45, 60, 75, 90, 120];
-const PANEL_W: f32 = 640.0;
+pub(super) const PANEL_W: f32 = 640.0;
 /// The panel floats: its distance to the screen edges, and to the bottom above the footer hints.
 const PANEL_GAP: (f32, f32) = (24.0, 96.0);
 const PANEL_BG: Rgb = (18, 20, 28);
@@ -28,24 +28,24 @@ enum Row {
     Reference,
 }
 
-const ROWS: [Row; 11] = [
-    Row::Volume,
-    Row::Output,
-    Row::Brightness,
-    Row::Performance,
-    Row::Resolution,
-    Row::Fps,
-    Row::Wifi,
-    Row::Bluetooth,
-    Row::Console,
-    Row::Power,
-    Row::Reference,
+/// The panel's pages, changed with the shoulder buttons.
+const TABS: [&[Row]; 3] = [
+    &[
+        Row::Volume,
+        Row::Output,
+        Row::Brightness,
+        Row::Wifi,
+        Row::Bluetooth,
+    ],
+    &[Row::Performance, Row::Resolution, Row::Fps],
+    &[Row::Console, Row::Power, Row::Reference],
 ];
 
 /// What the power row can do, chosen with left and right.
 const POWER: [Cmd; 3] = [Cmd::Sleep, Cmd::Restart, Cmd::Shutdown];
 
 pub(super) struct Panel {
+    tab: usize,
     sel: usize,
     opened: Instant,
     /// Restart, shut down and console mode ask for a second press.
@@ -73,6 +73,7 @@ fn reference_file() -> std::path::PathBuf {
 impl Panel {
     fn new(opened: Instant) -> Panel {
         Panel {
+            tab: 0,
             sel: 0,
             opened,
             armed: false,
@@ -121,6 +122,10 @@ impl App {
             return;
         }
         self.menu = None;
+        self.open_panel();
+    }
+
+    pub(super) fn open_panel(&mut self) {
         self.mouse_away = false;
         self.panel = Some(Panel::new(Instant::now()));
         self.send_control(Cmd::Refresh);
@@ -138,6 +143,7 @@ impl App {
     /// Full-screen start: apply the chosen performance mode and, with "start in console
     /// mode" on, close the desktop.
     pub fn apply_on_start(&mut self) {
+        self.listen_buttons();
         if let Some(mode) = self.settings.performance {
             self.send_control(Cmd::Performance(mode));
         }
@@ -248,9 +254,9 @@ impl App {
         let Some(p) = self.panel.as_mut() else { return };
         match d {
             Dir::Up => p.sel = p.sel.saturating_sub(1),
-            Dir::Down => p.sel = (p.sel + 1).min(ROWS.len() - 1),
+            Dir::Down => p.sel = (p.sel + 1).min(TABS[p.tab].len() - 1),
             Dir::Left | Dir::Right => {
-                let row = ROWS[p.sel];
+                let row = TABS[p.tab][p.sel];
                 let up = d == Dir::Right;
                 match row {
                     Row::Output => self.switch_output(up),
@@ -413,6 +419,25 @@ impl App {
         self.dirty = true;
     }
 
+    /// Shoulder buttons: the previous or next page.
+    pub fn panel_tab(&mut self, forward: bool) {
+        if let Some(p) = self.panel.as_ref() {
+            self.show_tab(cycle(p.tab, TABS.len(), forward));
+        }
+    }
+
+    pub(super) fn show_tab(&mut self, tab: usize) {
+        if self.wifi.is_some() || self.bt.is_some() {
+            return;
+        }
+        if let Some(p) = self.panel.as_mut() {
+            p.tab = tab.min(TABS.len() - 1);
+            p.sel = 0;
+            p.armed = false;
+            self.dirty = true;
+        }
+    }
+
     pub(super) fn panel_confirm(&mut self) {
         if self.bt.is_some() {
             return self.bt_confirm();
@@ -421,7 +446,7 @@ impl App {
             return self.wifi_confirm();
         }
         let Some(p) = self.panel.as_mut() else { return };
-        let row = ROWS[p.sel];
+        let row = TABS[p.tab][p.sel];
         let armed = std::mem::replace(&mut p.armed, false);
         self.dirty = true;
         match row {
@@ -490,7 +515,7 @@ impl App {
             return self.bt_hover(i);
         }
         if let Some(p) = self.panel.as_mut() {
-            if p.sel != i && i < ROWS.len() {
+            if p.sel != i && i < TABS[p.tab].len() {
                 p.sel = i;
                 p.armed = false;
                 self.dirty = true;
@@ -507,14 +532,16 @@ impl App {
         if self.wifi.is_some() {
             return self.wifi_confirm();
         }
-        // The switch toggles; the rest of the Wi-Fi row opens the networks.
-        if ROWS.get(i) == Some(&Row::Wifi) && at < 0.8 {
+        let Some(&row) = self.panel.as_ref().and_then(|p| TABS[p.tab].get(i)) else {
+            return;
+        };
+        // The switch toggles; the rest of a radio's row opens its list.
+        if row == Row::Wifi && at < 0.8 {
             return self.open_wifi();
         }
-        if ROWS.get(i) == Some(&Row::Bluetooth) && at < 0.8 {
+        if row == Row::Bluetooth && at < 0.8 {
             return self.open_bt();
         }
-        let Some(&row) = ROWS.get(i) else { return };
         // Touch has no left and right: tapping the value changes it, the name applies it.
         if matches!(
             row,
@@ -544,7 +571,7 @@ impl App {
         if self.wifi.is_some() || self.bt.is_some() || self.mouse_away {
             return None;
         }
-        match ROWS[p.sel] {
+        match TABS[p.tab][p.sel] {
             Row::Wifi => Some(self.s.networks),
             Row::Bluetooth => Some(self.s.devices),
             Row::Volume
@@ -560,7 +587,7 @@ impl App {
 
     pub(super) fn draw_panel(&mut self, l: &Lay) {
         let Some(p) = self.panel.as_ref() else { return };
-        let (sel, armed, opened) = (p.sel, p.armed, p.opened);
+        let (tab, sel, armed, opened) = (p.tab, p.sel, p.armed, p.opened);
         let power = p.power;
         let sc = l.sc;
         let s = self.s;
@@ -573,12 +600,18 @@ impl App {
         }
         let te = ease_out(t);
 
-        fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, BG, 0.55 * te);
         let w = PANEL_W * sc;
-        let (top, bottom) = (PANEL_GAP.0 * sc, PANEL_GAP.1 * sc);
-        // Fades in while sliding the last bit into place.
-        let x0 = (l.w - w - PANEL_GAP.0 * sc + 48.0 * sc * (1.0 - te)).round();
-        self.draw_card(x0, top, w, l.h - top - bottom, sc, te);
+        let (x0, top, height) = if self.overlay.is_some() {
+            // Over a game the window is the card itself.
+            (0.0, 0.0, l.h)
+        } else {
+            fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, BG, 0.55 * te);
+            let (gap, bottom) = (PANEL_GAP.0 * sc, PANEL_GAP.1 * sc);
+            // Fades in while sliding the last bit into place.
+            let x0 = (l.w - w - gap + 48.0 * sc * (1.0 - te)).round();
+            (x0, gap, l.h - gap - bottom)
+        };
+        self.draw_card(x0, top, w, height, sc, te);
         if self.wifi.is_some() {
             return self.draw_wifi(x0, w, sc);
         }
@@ -586,39 +619,27 @@ impl App {
             return self.draw_bt(x0, w, sc);
         }
         let pad = 48.0 * sc;
+        // The panel covers the top bar, so it shows the time and battery itself.
+        let cy = top + 48.0 * sc;
+        let clock = self.clock.clone();
+        let (_, th) = self.text_size(&clock, 34.0 * sc, true);
         self.draw_text(
-            s.quick_panel,
-            40.0 * sc,
+            &clock,
+            34.0 * sc,
             true,
             None,
             x0 + pad,
-            48.0 * sc,
+            cy - th / 2.0,
             WHITE,
             1.0,
         );
-        // The panel covers the top bar, so it shows the time and battery itself.
-        let cy = 72.0 * sc;
-        let mut right = self.draw_battery(x0 + w - pad, cy, sc, 1.0);
-        if right < x0 + w - pad {
-            right -= 28.0 * sc;
-        }
-        let clock = self.clock.clone();
-        let (tw, th) = self.text_size(&clock, 28.0 * sc, false);
-        self.draw_text(
-            &clock,
-            28.0 * sc,
-            false,
-            None,
-            right - tw,
-            cy - th / 2.0,
-            SOFT,
-            1.0,
-        );
+        self.draw_battery(x0 + w - pad, cy, sc, 1.0);
+        self.draw_tabs(tab, x0 + pad, top + 90.0 * sc, w - 2.0 * pad, sc);
 
-        let mut y = 126.0 * sc;
-        let (rh, rx, rw) = (58.0 * sc, x0 + pad - 16.0 * sc, w - 2.0 * pad + 32.0 * sc);
-        for (i, row) in ROWS.into_iter().enumerate() {
-            if row == Row::Console || row == Row::Reference {
+        let mut y = top + 172.0 * sc;
+        let (rh, rx, rw) = (64.0 * sc, x0 + pad - 16.0 * sc, w - 2.0 * pad + 32.0 * sc);
+        for (i, &row) in TABS[tab].iter().enumerate() {
+            if row == Row::Reference {
                 y += 10.0 * sc;
                 fill(
                     &mut self.canvas,
@@ -738,7 +759,40 @@ impl App {
             self.hits.push((Hit::PanelRow(i), (rx, y, rw, rh)));
             y += rh + 4.0 * sc;
         }
-        self.draw_metrics(x0 + pad, y + 8.0 * sc, sc);
+        if tab == TABS.len() - 1 {
+            self.draw_metrics(x0 + pad, y + 8.0 * sc, sc);
+        }
+    }
+
+    /// The page names between the two shoulder buttons that change them.
+    fn draw_tabs(&mut self, tab: usize, x: f32, y: f32, w: f32, sc: f32) {
+        let s = self.s;
+        let names = [s.tab_general, s.tab_games, s.tab_system];
+        let (h, side) = (52.0 * sc, 56.0 * sc);
+        let each = (w - 2.0 * side) / names.len() as f32;
+        for (label, at) in [("LB", x), ("RB", x + w - side)] {
+            let (tw, th) = self.text_size(label, 22.0 * sc, true);
+            let (tx, ty) = (at + (side - tw) / 2.0, y + (h - th) / 2.0);
+            self.draw_text(label, 22.0 * sc, true, None, tx, ty, SOFT, 1.0);
+        }
+        for (i, name) in names.into_iter().enumerate() {
+            let tx = x + side + each * i as f32;
+            if i == tab {
+                self.highlight(tx.round(), y, each.round(), h, sc);
+            }
+            let (tw, th) = self.text_size(name, 26.0 * sc, i == tab);
+            self.draw_text(
+                name,
+                26.0 * sc,
+                i == tab,
+                None,
+                tx + (each - tw) / 2.0,
+                y + (h - th) / 2.0,
+                if i == tab { WHITE } else { SOFT },
+                1.0,
+            );
+            self.hits.push((Hit::PanelTab(i), (tx, y, each, h)));
+        }
     }
 }
 

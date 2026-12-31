@@ -23,7 +23,7 @@ use image::RgbaImage;
 use sdl2::pixels::PixelFormatEnum;
 use sdl2::rect::Rect;
 use sdl2::render::{BlendMode, Canvas, Texture, TextureCreator};
-use sdl2::video::{Window, WindowContext};
+use sdl2::video::{FullscreenType, Window, WindowContext, WindowPos};
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::PI;
 use std::sync::mpsc::{Receiver, Sender};
@@ -34,6 +34,7 @@ mod bt_view;
 mod file_browser;
 mod game_menu;
 mod keyboard;
+mod overlay;
 mod panel;
 mod settings_view;
 mod splash;
@@ -351,6 +352,8 @@ pub enum Hit {
     MenuItem(usize),
     /// Row of the quick panel.
     PanelRow(usize),
+    /// Page name of the quick panel.
+    PanelTab(usize),
     /// Clock and status icons: open the quick panel.
     Status,
     /// Row of the file browser.
@@ -447,6 +450,11 @@ pub struct App {
     pub time_override: Option<f32>,
     sound_played: bool,
     splash: Option<splash::Splash>,
+    overlay: Option<overlay::Overlay>,
+    button_ch: (
+        Sender<crate::buttons::Press>,
+        Receiver<crate::buttons::Press>,
+    ),
     /// When the screen was switched for a game, until it is restored.
     display_changed: Option<Instant>,
     /// The startup animation reached its end.
@@ -588,6 +596,8 @@ impl App {
             time_override: None,
             sound_played: false,
             splash: None,
+            overlay: None,
+            button_ch: std::sync::mpsc::channel(),
             display_changed: None,
             boot_done: false,
             audio,
@@ -1284,6 +1294,7 @@ impl App {
         let hit = self.hit_at(wx, wy);
         if self.panel.is_some() {
             match hit {
+                Some((Hit::PanelTab(i), _)) => self.show_tab(i),
                 Some((Hit::PanelRow(i), r)) => {
                     let (x, _) = self.to_px(wx, wy);
                     self.panel_click(i, (x - r.0) / r.2.max(1.0));
@@ -1555,6 +1566,9 @@ impl App {
 
     /// The window lost focus: memory is released if it stays unfocused for `RELEASE_DELAY`.
     pub fn focus_lost(&mut self) {
+        if self.overlay_focus_lost() {
+            return;
+        }
         self.focused = false;
         self.unfocused_at = Some(Instant::now());
         self.panel = None;
@@ -1579,6 +1593,11 @@ impl App {
     pub fn focus_regained(&mut self) {
         self.focused = true;
         self.unfocused_at = None;
+        // The game is still running behind the overlay.
+        if self.overlay.is_some() {
+            self.dirty = true;
+            return;
+        }
         if std::mem::take(&mut self.released) {
             self.load_wallpaper();
         }
@@ -1615,6 +1634,7 @@ impl App {
 
     /// Collects what the threads finished loading and the network state.
     pub fn poll_background(&mut self) {
+        self.poll_buttons();
         self.poll_controls();
         self.poll_wifi();
         self.poll_bt();
@@ -2070,7 +2090,17 @@ impl App {
         self.anim_reason = "";
         self.hits.clear();
 
-        let l = self.lay();
+        let mut l = self.lay();
+        if let Some(o) = &self.overlay {
+            // Over a game there is only the panel, sized as on the full screen.
+            l.sc = o.sc;
+            self.canvas
+                .set_draw_color(sdl2::pixels::Color::RGB(BG.0, BG.1, BG.2));
+            self.canvas.clear();
+            self.draw_panel(&l);
+            self.canvas.present();
+            return;
+        }
         let sc = l.sc;
         let t = self
             .time_override

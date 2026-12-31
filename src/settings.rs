@@ -74,7 +74,7 @@ impl Default for Settings {
             wallpaper: String::new(),
             accent_sync: false,
             close_steam: true,
-            console_on_start: false,
+            console_on_start: true,
             game_resolution: None,
             game_fps: None,
             performance: None,
@@ -94,7 +94,7 @@ fn to_json(s: &Settings) -> Value {
         "wallpaper": s.wallpaper,
         "accent_sync": s.accent_sync,
         "close_steam": s.close_steam,
-        "console_on_start": s.console_on_start,
+        "console_mode": s.console_on_start,
         "game_resolution": s.game_resolution.map(|(w, h)| format!("{w}x{h}")),
         "game_fps": s.game_fps,
         "performance": s.performance.map(crate::asus::Mode::name),
@@ -129,7 +129,7 @@ pub fn parse(text: &str) -> Settings {
             .to_owned(),
         accent_sync: b("accent_sync", d.accent_sync),
         close_steam: b("close_steam", d.close_steam),
-        console_on_start: b("console_on_start", d.console_on_start),
+        console_on_start: b("console_mode", d.console_on_start),
         game_resolution: v
             .get("game_resolution")
             .and_then(Value::as_str)
