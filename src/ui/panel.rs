@@ -1,0 +1,358 @@
+//! Quick panel (View / Select button, Tab, or a tap on the status icons): volume, brightness,
+//! Wi-Fi, Bluetooth and power, without leaving the launcher.
+
+use super::*;
+use crate::controls::{self, Cmd, State};
+
+const PANEL_W: f32 = 640.0;
+const PANEL_BG: Rgb = (18, 20, 28);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Row {
+    Volume,
+    Brightness,
+    Wifi,
+    Bluetooth,
+    Sleep,
+    Restart,
+    Shutdown,
+}
+
+const ROWS: [Row; 7] = [
+    Row::Volume,
+    Row::Brightness,
+    Row::Wifi,
+    Row::Bluetooth,
+    Row::Sleep,
+    Row::Restart,
+    Row::Shutdown,
+];
+
+pub(super) struct Panel {
+    sel: usize,
+    opened: Instant,
+    /// Restart and shut down ask for a second press.
+    armed: bool,
+}
+
+/// Next slider value: steps of `step`, never below `min`.
+fn slide(value: u8, up: bool, step: u8, min: u8) -> u8 {
+    if up {
+        value.saturating_add(step).min(100)
+    } else {
+        value.saturating_sub(step).max(min)
+    }
+}
+
+/// Where the bar of a slider starts and how wide it is, as fractions of the row.
+const BAR: (f32, f32) = (0.40, 0.44);
+
+impl App {
+    pub fn toggle_panel(&mut self) {
+        if self.panel.take().is_some() {
+            self.dirty = true;
+            return;
+        }
+        if self.screen != Screen::Home || self.arranging.is_some() || self.booting() {
+            return;
+        }
+        self.menu = None;
+        self.mouse_away = false;
+        self.panel = Some(Panel {
+            sel: 0,
+            opened: Instant::now(),
+            armed: false,
+        });
+        self.send_control(Cmd::Refresh);
+        self.dirty = true;
+    }
+
+    pub(super) fn close_panel(&mut self) {
+        if self.panel.take().is_some() {
+            self.dirty = true;
+        }
+    }
+
+    /// For `--screenshot --panel`: sample values, without touching the system.
+    pub fn test_open_panel(&mut self) {
+        self.panel = Some(Panel {
+            sel: 0,
+            opened: Instant::now() - Duration::from_secs(1),
+            armed: false,
+        });
+        self.controls = State {
+            volume: Some(65),
+            muted: false,
+            brightness: Some(40),
+            wifi: Some(true),
+            bt: Some(false),
+        };
+    }
+
+    fn send_control(&mut self, cmd: Cmd) {
+        if self.control_tx.is_none() {
+            let Some(wake) = self.wake.clone() else {
+                return;
+            };
+            self.control_tx = Some(controls::spawn(self.control_ch.0.clone(), move || wake()));
+        }
+        if let Some(tx) = &self.control_tx {
+            let _ = tx.send(cmd);
+        }
+    }
+
+    pub(super) fn poll_controls(&mut self) {
+        while let Ok(st) = self.control_ch.1.try_recv() {
+            self.controls = st;
+            self.dirty = true;
+        }
+    }
+
+    pub(super) fn panel_step(&mut self, d: Dir) {
+        let Some(p) = self.panel.as_mut() else { return };
+        match d {
+            Dir::Up => p.sel = p.sel.saturating_sub(1),
+            Dir::Down => p.sel = (p.sel + 1).min(ROWS.len() - 1),
+            Dir::Left | Dir::Right => {
+                let row = ROWS[p.sel];
+                let up = d == Dir::Right;
+                match row {
+                    Row::Volume => {
+                        if let Some(v) = self.controls.volume {
+                            self.set_level(row, slide(v, up, 5, 0));
+                        }
+                    }
+                    Row::Brightness => {
+                        if let Some(v) = self.controls.brightness {
+                            // Never fully dark: the panel must stay readable.
+                            self.set_level(row, slide(v, up, 10, 10));
+                        }
+                    }
+                    _ => {}
+                }
+                return;
+            }
+        }
+        p.armed = false;
+        self.dirty = true;
+    }
+
+    fn set_level(&mut self, row: Row, v: u8) {
+        if row == Row::Volume {
+            if self.controls.muted {
+                self.controls.muted = false;
+                self.send_control(Cmd::Mute(false));
+            }
+            self.controls.volume = Some(v);
+            self.send_control(Cmd::Volume(v));
+        } else {
+            self.controls.brightness = Some(v);
+            self.send_control(Cmd::Brightness(v));
+        }
+        self.dirty = true;
+    }
+
+    pub(super) fn panel_confirm(&mut self) {
+        let Some(p) = self.panel.as_mut() else { return };
+        let row = ROWS[p.sel];
+        let armed = std::mem::replace(&mut p.armed, false);
+        self.dirty = true;
+        match row {
+            Row::Volume => {
+                if self.controls.volume.is_some() {
+                    self.controls.muted = !self.controls.muted;
+                    self.send_control(Cmd::Mute(self.controls.muted));
+                }
+            }
+            Row::Brightness => {}
+            Row::Wifi => {
+                if let Some(on) = self.controls.wifi {
+                    self.controls.wifi = Some(!on);
+                    self.send_control(Cmd::Wifi(!on));
+                }
+            }
+            Row::Bluetooth => {
+                if let Some(on) = self.controls.bt {
+                    self.controls.bt = Some(!on);
+                    self.send_control(Cmd::Bluetooth(!on));
+                }
+            }
+            Row::Sleep => {
+                self.close_panel();
+                self.send_control(Cmd::Sleep);
+            }
+            Row::Restart | Row::Shutdown => {
+                if armed {
+                    self.close_panel();
+                    self.send_control(if row == Row::Restart {
+                        Cmd::Restart
+                    } else {
+                        Cmd::Shutdown
+                    });
+                } else if let Some(p) = self.panel.as_mut() {
+                    p.armed = true;
+                }
+            }
+        }
+    }
+
+    pub(super) fn panel_hover(&mut self, i: usize) {
+        if let Some(p) = self.panel.as_mut() {
+            if p.sel != i && i < ROWS.len() {
+                p.sel = i;
+                p.armed = false;
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// Click or tap on row `i`; `at` is the horizontal position within it (0 to 1).
+    pub(super) fn panel_click(&mut self, i: usize, at: f32) {
+        self.panel_hover(i);
+        let Some(&row) = ROWS.get(i) else { return };
+        let level = match row {
+            Row::Volume => self.controls.volume.map(|_| 0),
+            Row::Brightness => self.controls.brightness.map(|_| 10),
+            _ => None,
+        };
+        match level {
+            // On the bar: set that value. Elsewhere on the row: the usual action.
+            Some(min) if at >= BAR.0 - 0.03 => {
+                let v = ((at - BAR.0) / BAR.1 * 100.0).clamp(0.0, 100.0).round() as u8;
+                self.set_level(row, v.max(min));
+            }
+            _ => self.panel_confirm(),
+        }
+    }
+
+    pub(super) fn draw_panel(&mut self, l: &Lay) {
+        let Some(p) = self.panel.as_ref() else { return };
+        let (sel, armed, opened) = (p.sel, p.armed, p.opened);
+        let sc = l.sc;
+        let s = self.s;
+        let acc = self.settings.accent;
+        let st = self.controls;
+        let t = clamp01(opened.elapsed().as_secs_f32() / 0.18);
+        if t < 1.0 {
+            self.animating = true;
+            self.anim_reason = "panel";
+        }
+        let te = ease_out(t);
+
+        fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, BG, 0.55 * te);
+        let w = PANEL_W * sc;
+        let x0 = l.w - w * te;
+        fill(&mut self.canvas, x0, 0.0, w, l.h, PANEL_BG, 0.97);
+        let pad = 48.0 * sc;
+        self.draw_text(
+            s.quick_panel,
+            40.0 * sc,
+            true,
+            None,
+            x0 + pad,
+            56.0 * sc,
+            WHITE,
+            1.0,
+        );
+
+        let mut y = 140.0 * sc;
+        let (rh, rx, rw) = (78.0 * sc, x0 + pad - 16.0 * sc, w - 2.0 * pad + 32.0 * sc);
+        for (i, row) in ROWS.into_iter().enumerate() {
+            if row == Row::Sleep {
+                y += 16.0 * sc;
+                fill(
+                    &mut self.canvas,
+                    x0 + pad,
+                    y,
+                    w - 2.0 * pad,
+                    (2.0 * sc).max(1.0),
+                    (60, 66, 84),
+                    1.0,
+                );
+                y += 20.0 * sc;
+            }
+            let on = i == sel && !self.mouse_away;
+            if on {
+                let rk = self.shape(format!("rr:{rw:.0}x{rh:.0}:panel"), || {
+                    gfx::round_rect(rw as u32, rh as u32, 14.0 * sc)
+                });
+                self.draw_shape(&rk, rx, y, rw, rh, 1.0, acc);
+            }
+            let (label, level) = match row {
+                Row::Volume => (s.volume, st.volume),
+                Row::Brightness => (s.brightness, st.brightness),
+                Row::Wifi => ("Wi-Fi", None),
+                Row::Bluetooth => ("Bluetooth", None),
+                Row::Sleep => (s.sleep, None),
+                Row::Restart if armed && i == sel => (s.press_again, None),
+                Row::Restart => (s.restart, None),
+                Row::Shutdown if armed && i == sel => (s.press_again, None),
+                Row::Shutdown => (s.shut_down, None),
+            };
+            let (_, th) = self.text_size(label, 30.0 * sc, true);
+            let ty = y + (rh - th) / 2.0;
+            self.draw_text(label, 30.0 * sc, on, None, rx + 24.0 * sc, ty, WHITE, 1.0);
+            let value = match row {
+                Row::Volume if st.muted => Some(s.muted.to_string()),
+                Row::Volume | Row::Brightness => {
+                    Some(level.map_or("…".into(), |v| format!("{v}%")))
+                }
+                Row::Wifi => Some(on_off(s, st.wifi)),
+                Row::Bluetooth => Some(on_off(s, st.bt)),
+                _ => None,
+            };
+            if let Some(v) = level {
+                let (bx, bw, bh) = (rx + rw * BAR.0, rw * BAR.1, 10.0 * sc);
+                let by = y + (rh - bh) / 2.0;
+                fill(&mut self.canvas, bx, by, bw, bh, (60, 66, 84), 1.0);
+                let col = if on { WHITE } else { acc };
+                if !(row == Row::Volume && st.muted) {
+                    fill(
+                        &mut self.canvas,
+                        bx,
+                        by,
+                        bw * f32::from(v) / 100.0,
+                        bh,
+                        col,
+                        1.0,
+                    );
+                }
+            }
+            if let Some(v) = value {
+                let (vw, vh) = self.text_size(&v, 26.0 * sc, false);
+                self.draw_text(
+                    &v,
+                    26.0 * sc,
+                    false,
+                    None,
+                    rx + rw - 24.0 * sc - vw,
+                    y + (rh - vh) / 2.0,
+                    if on { WHITE } else { SOFT },
+                    1.0,
+                );
+            }
+            self.hits.push((Hit::PanelRow(i), (rx, y, rw, rh)));
+            y += rh + 8.0 * sc;
+        }
+    }
+}
+
+fn on_off(s: &Strings, v: Option<bool>) -> String {
+    match v {
+        Some(true) => s.on.to_string(),
+        Some(false) => s.off.to_string(),
+        None => "…".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slider_steps() {
+        assert_eq!(slide(98, true, 5, 0), 100);
+        assert_eq!(slide(3, false, 5, 0), 0);
+        assert_eq!(slide(15, false, 10, 10), 10);
+    }
+}

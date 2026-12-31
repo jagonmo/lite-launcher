@@ -149,6 +149,9 @@ impl App {
 
     /// What a drag that started at `at` moves.
     fn drag_kind(&self, l: &Lay, at: (f32, f32), sideways: bool) -> Drag {
+        if self.panel.is_some() {
+            return if sideways { Drag::Ignore } else { Drag::Steps };
+        }
         if self.menu.is_some() || self.arranging.is_some() {
             return Drag::Ignore;
         }

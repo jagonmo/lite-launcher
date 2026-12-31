@@ -1,0 +1,377 @@
+//! System controls behind the quick panel: volume, screen brightness, Wi-Fi and Bluetooth
+//! radios, and power. Everything runs on one worker thread, started the first time the panel
+//! is opened, so the launcher stays idle until then.
+
+use std::sync::mpsc::{Receiver, Sender};
+
+/// What the panel shows. `None` = not read yet or not available on this device.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    pub volume: Option<u8>,
+    pub muted: bool,
+    pub brightness: Option<u8>,
+    pub wifi: Option<bool>,
+    pub bt: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cmd {
+    Refresh,
+    Volume(u8),
+    Mute(bool),
+    Brightness(u8),
+    Wifi(bool),
+    Bluetooth(bool),
+    Sleep,
+    Restart,
+    Shutdown,
+}
+
+/// Drops the commands a later one of the same kind replaces (a held arrow sends many).
+fn coalesce(cmds: Vec<Cmd>) -> Vec<Cmd> {
+    let mut out: Vec<Cmd> = Vec::new();
+    for c in cmds {
+        out.retain(|o| std::mem::discriminant(o) != std::mem::discriminant(&c));
+        out.push(c);
+    }
+    out
+}
+
+/// `brightness=40`, `wifi=1`, `bt=0` lines, as printed by the query script.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse(text: &str, st: &mut State) {
+    for line in text.lines() {
+        let Some((k, v)) = line.trim().split_once('=') else {
+            continue;
+        };
+        let Ok(v) = v.parse::<u8>() else { continue };
+        match k {
+            "brightness" => st.brightness = Some(v.min(100)),
+            "wifi" => st.wifi = Some(v != 0),
+            "bt" => st.bt = Some(v != 0),
+            _ => {}
+        }
+    }
+}
+
+/// Starts the worker. It sends the state after each `Refresh` or radio change.
+pub fn spawn(tx: Sender<State>, wake: impl Fn() + Send + 'static) -> Sender<Cmd> {
+    let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || worker(cmd_rx, move |s| tx.send(s).map(|()| wake()).is_ok()));
+    cmd_tx
+}
+
+fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
+    let mut os = os::Os::new();
+    let mut st = State::default();
+    while let Ok(first) = rx.recv() {
+        let mut cmds = vec![first];
+        cmds.extend(rx.try_iter());
+        for c in coalesce(cmds) {
+            match c {
+                Cmd::Refresh => {
+                    // Volume is instant; show it before asking for the slow ones.
+                    os.read_volume(&mut st);
+                    send(st);
+                    os.read_rest(&mut st);
+                    send(st);
+                }
+                Cmd::Volume(v) => {
+                    os.set_volume(v);
+                    st.volume = Some(v);
+                }
+                Cmd::Mute(m) => {
+                    os.set_mute(m);
+                    st.muted = m;
+                }
+                Cmd::Brightness(v) => {
+                    os.set_brightness(v);
+                    st.brightness = Some(v);
+                }
+                Cmd::Wifi(on) | Cmd::Bluetooth(on) => {
+                    os.set_radio(matches!(c, Cmd::Wifi(_)), on);
+                    os.read_rest(&mut st); // what really happened
+                    send(st);
+                }
+                Cmd::Sleep | Cmd::Restart | Cmd::Shutdown => os.power(c),
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+mod os {
+    use super::{parse, Cmd, State};
+    use std::ffi::c_void;
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    use std::ptr::{null, null_mut};
+    use windows_sys::core::{GUID, HRESULT};
+    use windows_sys::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
+    };
+
+    const CLSID_ENUMERATOR: GUID = GUID::from_u128(0xBCDE0395_E52F_467C_8E3D_C4579291692E);
+    const IID_ENUMERATOR: GUID = GUID::from_u128(0xA95664D2_9614_4F35_A746_DE8DB63617E6);
+    const IID_ENDPOINT_VOLUME: GUID = GUID::from_u128(0x5CDF2C82_841E_4546_9722_0CF74078229A);
+
+    // Positions in the COM vtables (mmdeviceapi.h and endpointvolume.h).
+    const RELEASE: usize = 2;
+    const ACTIVATE: usize = 3;
+    const GET_DEFAULT_ENDPOINT: usize = 4;
+    const SET_SCALAR: usize = 7;
+    const GET_SCALAR: usize = 9;
+    const SET_MUTE: usize = 14;
+    const GET_MUTE: usize = 15;
+
+    /// Function `i` of a COM object's vtable, as `F`.
+    ///
+    /// # Safety
+    /// `obj` must be a live COM object and `F` the signature of its method `i`.
+    unsafe fn method<F: Copy>(obj: *mut c_void, i: usize) -> F {
+        let table = *(obj as *const *const *const c_void);
+        std::mem::transmute_copy(&*table.add(i))
+    }
+
+    unsafe fn release(obj: *mut c_void) {
+        let f: unsafe extern "system" fn(*mut c_void) -> u32 = method(obj, RELEASE);
+        f(obj);
+    }
+
+    /// Runs `f` with the volume control of the current output (it changes with headphones).
+    fn with_endpoint<R>(f: impl FnOnce(*mut c_void) -> R) -> Option<R> {
+        type GetDefault =
+            unsafe extern "system" fn(*mut c_void, i32, i32, *mut *mut c_void) -> HRESULT;
+        type Activate = unsafe extern "system" fn(
+            *mut c_void,
+            *const GUID,
+            u32,
+            *const c_void,
+            *mut *mut c_void,
+        ) -> HRESULT;
+        // SAFETY: each pointer is checked before use and released once; the vtable positions
+        // and signatures are those of the Core Audio headers.
+        unsafe {
+            let mut list = null_mut();
+            if CoCreateInstance(
+                &CLSID_ENUMERATOR,
+                null_mut(),
+                CLSCTX_ALL,
+                &IID_ENUMERATOR,
+                &mut list,
+            ) < 0
+                || list.is_null()
+            {
+                return None;
+            }
+            let get: GetDefault = method(list, GET_DEFAULT_ENDPOINT);
+            let mut device = null_mut();
+            let hr = get(
+                list,
+                0, /* eRender */
+                1, /* eMultimedia */
+                &mut device,
+            );
+            release(list);
+            if hr < 0 || device.is_null() {
+                return None;
+            }
+            let activate: Activate = method(device, ACTIVATE);
+            let mut volume = null_mut();
+            let hr = activate(
+                device,
+                &IID_ENDPOINT_VOLUME,
+                CLSCTX_ALL,
+                null(),
+                &mut volume,
+            );
+            release(device);
+            if hr < 0 || volume.is_null() {
+                return None;
+            }
+            let out = f(volume);
+            release(volume);
+            Some(out)
+        }
+    }
+
+    fn powershell(script: &str) -> Option<String> {
+        let out = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .output()
+            .ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// PowerShell helpers to use the WinRT radio API (what the Windows quick settings use).
+    const RADIOS: &str = r#"
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
+  $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($op, $type) {
+  $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $task.Wait() | Out-Null; $task.Result }
+[Windows.Devices.Radios.Radio,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null
+[Windows.Devices.Radios.RadioAccessStatus,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null
+Await ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null
+$radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
+"#;
+
+    pub struct Os;
+
+    impl Os {
+        pub fn new() -> Os {
+            // SAFETY: initializes COM for this thread, which lives as long as the program.
+            unsafe { CoInitializeEx(null(), COINIT_MULTITHREADED as u32) };
+            Os
+        }
+
+        pub fn read_volume(&mut self, st: &mut State) {
+            let read = with_endpoint(|v| {
+                type GetScalar = unsafe extern "system" fn(*mut c_void, *mut f32) -> HRESULT;
+                type GetMute = unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT;
+                // SAFETY: `v` is the live endpoint volume; the outputs are local variables.
+                unsafe {
+                    let (mut level, mut mute) = (0.0f32, 0i32);
+                    let scalar: GetScalar = method(v, GET_SCALAR);
+                    let muted: GetMute = method(v, GET_MUTE);
+                    let ok = scalar(v, &mut level) >= 0;
+                    muted(v, &mut mute);
+                    ok.then_some(((level * 100.0).round() as u8, mute != 0))
+                }
+            })
+            .flatten();
+            st.volume = read.map(|(v, _)| v);
+            st.muted = read.is_some_and(|(_, m)| m);
+        }
+
+        pub fn read_rest(&mut self, st: &mut State) {
+            let script = format!(
+                "$b = (Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness \
+                 -ErrorAction SilentlyContinue | Select-Object -First 1).CurrentBrightness\n\
+                 if ($b -ne $null) {{ \"brightness=$b\" }}\n{RADIOS}\n\
+                 foreach ($r in $radios) {{ $on = [int]($r.State -eq 'On'); \
+                 if ($r.Kind -eq 'WiFi') {{ \"wifi=$on\" }} \
+                 elseif ($r.Kind -eq 'Bluetooth') {{ \"bt=$on\" }} }}"
+            );
+            if let Some(out) = powershell(&script) {
+                parse(&out, st);
+            }
+        }
+
+        pub fn set_volume(&mut self, percent: u8) {
+            with_endpoint(|v| {
+                type SetScalar =
+                    unsafe extern "system" fn(*mut c_void, f32, *const GUID) -> HRESULT;
+                // SAFETY: `v` is the live endpoint volume; a null event context is allowed.
+                unsafe {
+                    let set: SetScalar = method(v, SET_SCALAR);
+                    set(v, f32::from(percent.min(100)) / 100.0, null());
+                }
+            });
+        }
+
+        pub fn set_mute(&mut self, mute: bool) {
+            with_endpoint(|v| {
+                type SetMute = unsafe extern "system" fn(*mut c_void, i32, *const GUID) -> HRESULT;
+                // SAFETY: as in `set_volume`.
+                unsafe {
+                    let set: SetMute = method(v, SET_MUTE);
+                    set(v, i32::from(mute), null());
+                }
+            });
+        }
+
+        pub fn set_brightness(&mut self, percent: u8) {
+            powershell(&format!(
+                "Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | \
+                 Invoke-CimMethod -MethodName WmiSetBrightness \
+                 -Arguments @{{ Timeout = [uint32]1; Brightness = [byte]{} }}",
+                percent.min(100)
+            ));
+        }
+
+        pub fn set_radio(&mut self, wifi: bool, on: bool) {
+            let kind = if wifi { "WiFi" } else { "Bluetooth" };
+            let state = if on { "On" } else { "Off" };
+            powershell(&format!(
+                "{RADIOS}\nforeach ($r in $radios) {{ if ($r.Kind -eq '{kind}') {{ \
+                 Await ($r.SetStateAsync('{state}')) ([Windows.Devices.Radios.RadioAccessStatus]) \
+                 | Out-Null }} }}"
+            ));
+        }
+
+        pub fn power(&mut self, cmd: Cmd) {
+            match cmd {
+                Cmd::Sleep => {
+                    powershell(
+                        "Add-Type -AssemblyName System.Windows.Forms; \
+                         [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)",
+                    );
+                }
+                Cmd::Restart | Cmd::Shutdown => {
+                    let flag = if cmd == Cmd::Restart { "/r" } else { "/s" };
+                    let _ = Command::new("shutdown")
+                        .args([flag, "/t", "0"])
+                        .creation_flags(0x0800_0000)
+                        .status();
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Elsewhere only the power actions work (through systemd).
+#[cfg(not(windows))]
+mod os {
+    use super::{Cmd, State};
+
+    pub struct Os;
+
+    impl Os {
+        pub fn new() -> Os {
+            Os
+        }
+        pub fn read_volume(&mut self, _: &mut State) {}
+        pub fn read_rest(&mut self, _: &mut State) {}
+        pub fn set_volume(&mut self, _: u8) {}
+        pub fn set_mute(&mut self, _: bool) {}
+        pub fn set_brightness(&mut self, _: u8) {}
+        pub fn set_radio(&mut self, _: bool, _: bool) {}
+        pub fn power(&mut self, cmd: Cmd) {
+            let verb = match cmd {
+                Cmd::Sleep => "suspend",
+                Cmd::Restart => "reboot",
+                Cmd::Shutdown => "poweroff",
+                _ => return,
+            };
+            let _ = std::process::Command::new("systemctl").arg(verb).status();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn query_output() {
+        let mut st = State::default();
+        parse("brightness=40\r\nwifi=1\nbt=0\njunk\nbt=x\n", &mut st);
+        assert_eq!(st.brightness, Some(40));
+        assert_eq!((st.wifi, st.bt), (Some(true), Some(false)));
+    }
+
+    #[test]
+    fn only_the_last_of_each_kind() {
+        let got = coalesce(vec![
+            Cmd::Volume(10),
+            Cmd::Refresh,
+            Cmd::Volume(15),
+            Cmd::Volume(20),
+        ]);
+        assert_eq!(got, vec![Cmd::Refresh, Cmd::Volume(20)]);
+    }
+}
