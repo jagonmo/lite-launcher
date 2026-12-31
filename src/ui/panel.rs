@@ -44,9 +44,12 @@ pub(super) struct Panel {
     cpu_before: Option<CpuTimes>,
     reference: Option<Sample>,
     sampled: Instant,
+    /// When the volume was last asked for.
+    heard: Instant,
 }
 
 const SAMPLE_EVERY: Duration = Duration::from_secs(2);
+const VOLUME_EVERY: Duration = Duration::from_millis(300);
 
 /// Where the reference reading is kept, so it survives restarts.
 fn reference_file() -> std::path::PathBuf {
@@ -64,6 +67,7 @@ impl Panel {
             cpu_before: metrics::cpu_times(),
             reference: metrics::load(&reference_file()),
             sampled: Instant::now(),
+            heard: Instant::now(),
         }
     }
 }
@@ -130,11 +134,20 @@ impl App {
 
     /// When the panel wants its next reading.
     pub(super) fn panel_wake(&self) -> Option<Instant> {
-        self.panel.as_ref().map(|p| p.sampled + SAMPLE_EVERY)
+        self.panel
+            .as_ref()
+            .map(|p| (p.sampled + SAMPLE_EVERY).min(p.heard + VOLUME_EVERY))
     }
 
     pub(super) fn poll_metrics(&mut self) {
         let Some(p) = self.panel.as_mut() else { return };
+        if p.heard.elapsed() >= VOLUME_EVERY {
+            p.heard = Instant::now();
+            // No worker (screenshots): nothing to ask.
+            if let Some(tx) = &self.control_tx {
+                let _ = tx.send(Cmd::ReadVolume);
+            }
+        }
         if p.sampled.elapsed() < SAMPLE_EVERY {
             return;
         }
@@ -172,8 +185,8 @@ impl App {
 
     pub(super) fn poll_controls(&mut self) {
         while let Ok(st) = self.control_ch.1.try_recv() {
+            self.dirty |= self.controls != st;
             self.controls = st;
-            self.dirty = true;
         }
     }
 

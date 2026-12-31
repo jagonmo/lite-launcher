@@ -27,6 +27,8 @@ pub struct Output {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmd {
     Refresh,
+    /// Only the volume, which the physical buttons change behind our back.
+    ReadVolume,
     Volume(u8),
     Mute(bool),
     /// Position in `State::outputs`.
@@ -88,6 +90,13 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                     send(st.clone());
                     os.read_rest(&mut st);
                     send(st.clone());
+                }
+                Cmd::ReadVolume => {
+                    let before = (st.volume, st.muted);
+                    os.read_volume(&mut st);
+                    if (st.volume, st.muted) != before {
+                        send(st.clone());
+                    }
                 }
                 Cmd::Volume(v) => {
                     os.set_volume(v);
