@@ -1802,6 +1802,49 @@ impl App {
         }
     }
 
+    /// Battery percentage and icon ending at `x`, centered on `cy`. Returns where they start
+    /// (`x` itself on devices without a battery).
+    fn draw_battery(&mut self, mut x: f32, cy: f32, sc: f32, p: f32) -> f32 {
+        let Some(b) = self.battery else { return x };
+        let pct = format!("{}%", b.percent);
+        let (tw, th) = self.text_size(&pct, 28.0 * sc, false);
+        x -= tw;
+        self.draw_text(&pct, 28.0 * sc, false, None, x, cy - th / 2.0, WHITE, p);
+        let (bw, bh) = (52.0 * sc, 26.0 * sc);
+        x -= bw + 14.0 * sc;
+        let rk = self.shape(format!("batt:{bw:.0}"), || {
+            gfx::round_ring(bw as u32, bh as u32, 6.0 * sc, 3.0 * sc)
+        });
+        self.draw_shape(&rk, x, cy - bh / 2.0, bw, bh, p, WHITE);
+        fill(
+            &mut self.canvas,
+            x + bw,
+            cy - 5.0 * sc,
+            4.0 * sc,
+            10.0 * sc,
+            WHITE,
+            p,
+        );
+        let inner = (bw - 12.0 * sc) * b.percent as f32 / 100.0;
+        let col = if b.charging {
+            (110, 220, 140)
+        } else if b.percent <= 15 {
+            (255, 110, 100)
+        } else {
+            WHITE
+        };
+        fill(
+            &mut self.canvas,
+            x + 6.0 * sc,
+            cy - bh / 2.0 + 6.0 * sc,
+            inner.max(2.0),
+            bh - 12.0 * sc,
+            col,
+            p,
+        );
+        x
+    }
+
     fn glyph_label(&self, b: Btn) -> &'static str {
         match (self.input, b) {
             (InputKind::Keyboard, Btn::Confirm) => "Enter",
@@ -2450,44 +2493,7 @@ impl App {
         // Right to left: battery %, battery, Wi-Fi, Bluetooth, clock.
         let mut x = l.w - l.m;
         let cy = 64.0 * sc + dy; // center line
-        if let Some(b) = self.battery {
-            let pct = format!("{}%", b.percent);
-            let (tw, th) = self.text_size(&pct, 28.0 * sc, false);
-            x -= tw;
-            self.draw_text(&pct, 28.0 * sc, false, None, x, cy - th / 2.0, WHITE, p);
-            let (bw, bh) = (52.0 * sc, 26.0 * sc);
-            x -= bw + 14.0 * sc;
-            let rk = self.shape(format!("batt:{bw:.0}"), || {
-                gfx::round_ring(bw as u32, bh as u32, 6.0 * sc, 3.0 * sc)
-            });
-            self.draw_shape(&rk, x, cy - bh / 2.0, bw, bh, p, WHITE);
-            fill(
-                &mut self.canvas,
-                x + bw,
-                cy - 5.0 * sc,
-                4.0 * sc,
-                10.0 * sc,
-                WHITE,
-                p,
-            );
-            let inner = (bw - 12.0 * sc) * b.percent as f32 / 100.0;
-            let col = if b.charging {
-                (110, 220, 140)
-            } else if b.percent <= 15 {
-                (255, 110, 100)
-            } else {
-                WHITE
-            };
-            fill(
-                &mut self.canvas,
-                x + 6.0 * sc,
-                cy - bh / 2.0 + 6.0 * sc,
-                inner.max(2.0),
-                bh - 12.0 * sc,
-                col,
-                p,
-            );
-        }
+        x = self.draw_battery(x, cy, sc, p);
         let ic = 34.0 * sc;
         // Network: cable, Wi-Fi bars, Wi-Fi without a network, Wi-Fi off or airplane mode.
         let net_icon = match self.net.link {
