@@ -1,4 +1,4 @@
-//! Full-screen "cartridge" shown while a game starts: its cover slides into a slot.
+//! "Cartridge" shown over the screen while a game starts: its cover slides into a slot.
 
 use super::*;
 
@@ -96,7 +96,9 @@ impl App {
         }
         let sc = l.sc;
         let acc = self.settings.accent;
-        fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, BG, 1.0);
+        // The current screen stays behind, dimmed so the cartridge stands out.
+        let veil = 0.62 * clamp01(t / 0.2);
+        fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, BG, veil);
 
         // The cartridge: a shell with a grip notch and the cover as its label.
         let (cw, ch) = ((380.0 * sc).round(), (540.0 * sc).round());
@@ -137,14 +139,20 @@ impl App {
 
         let name = i18n::fill(self.s.launching, &self.games[game].name);
         let name = self.fit(&name, 40.0 * sc, l.w - 2.0 * l.m);
-        let (tw, _) = self.text_size(&name, 40.0 * sc, false);
+        let (tw, th) = self.text_size(&name, 40.0 * sc, false);
+        let (pw, ph) = ((tw + 64.0 * sc).round(), (th + 28.0 * sc).round());
+        let pill = self.shape(format!("pill:{pw:.0}x{ph:.0}"), || {
+            gfx::round_rect(pw as u32, ph as u32, ph / 2.0)
+        });
+        let (px, py) = ((l.w - pw) / 2.0, slot + 76.0 * sc);
+        self.draw_shape(&pill, px, py, pw, ph, 0.95, (18, 20, 28));
         self.draw_text(
             &name,
             40.0 * sc,
             false,
             None,
             (l.w - tw) / 2.0,
-            slot + 90.0 * sc,
+            py + (ph - th) / 2.0,
             WHITE,
             1.0,
         );
