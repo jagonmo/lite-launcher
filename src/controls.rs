@@ -15,6 +15,50 @@ pub struct State {
     /// Audio outputs that are plugged in, and which one is in use.
     pub outputs: Vec<Output>,
     pub output: usize,
+    /// Screen modes the display accepts, and the current one.
+    pub modes: Vec<Mode>,
+    pub mode: Option<Mode>,
+    /// Console mode: the Windows desktop (Explorer) and Game Bar are closed.
+    pub console: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Mode {
+    pub width: u32,
+    pub height: u32,
+    pub hz: u32,
+}
+
+/// The resolutions on offer, smallest first.
+pub fn resolutions(modes: &[Mode]) -> Vec<(u32, u32)> {
+    let mut v: Vec<(u32, u32)> = modes.iter().map(|m| (m.width, m.height)).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+/// The refresh rates available at a resolution, lowest first.
+pub fn rates(modes: &[Mode], size: (u32, u32)) -> Vec<u32> {
+    let mut v: Vec<u32> = modes
+        .iter()
+        .filter(|m| (m.width, m.height) == size)
+        .map(|m| m.hz)
+        .collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+/// The mode for another resolution, keeping the refresh rate as close as it allows.
+pub fn with_size(modes: &[Mode], now: Mode, size: (u32, u32)) -> Option<Mode> {
+    let hz = rates(modes, size)
+        .into_iter()
+        .min_by_key(|r| r.abs_diff(now.hz))?;
+    Some(Mode {
+        width: size.0,
+        height: size.1,
+        hz,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +80,8 @@ pub enum Cmd {
     Brightness(u8),
     Wifi(bool),
     Bluetooth(bool),
+    Display(Mode),
+    Console(bool),
     Sleep,
     Restart,
     Shutdown,
@@ -87,6 +133,7 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                     // Volume is instant; show it before asking for the slow ones.
                     os.read_volume(&mut st);
                     os.read_outputs(&mut st);
+                    os.read_display(&mut st);
                     send(st.clone());
                     os.read_rest(&mut st);
                     send(st.clone());
@@ -115,6 +162,16 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                         send(st.clone());
                     }
                 }
+                Cmd::Display(mode) => {
+                    os.set_display(mode);
+                    os.read_display(&mut st); // what really happened
+                    send(st.clone());
+                }
+                Cmd::Console(on) => {
+                    os.set_console(on);
+                    os.read_display(&mut st);
+                    send(st.clone());
+                }
                 Cmd::Brightness(v) => {
                     os.set_brightness(v);
                     st.brightness = Some(v);
@@ -132,15 +189,20 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
 
 #[cfg(windows)]
 mod os {
-    use super::{parse, Cmd, Output, State};
+    use super::{parse, Cmd, Mode, Output, State};
     use std::ffi::c_void;
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     use std::ptr::{null, null_mut};
     use windows_sys::core::{GUID, HRESULT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        ChangeDisplaySettingsExW, EnumDisplaySettingsW, DEVMODEW, DM_DISPLAYFREQUENCY,
+        DM_PELSHEIGHT, DM_PELSWIDTH, ENUM_CURRENT_SETTINGS,
+    };
     use windows_sys::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
     };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetShellWindow;
 
     const CLSID_ENUMERATOR: GUID = GUID::from_u128(0xBCDE0395_E52F_467C_8E3D_C4579291692E);
     const IID_ENUMERATOR: GUID = GUID::from_u128(0xA95664D2_9614_4F35_A746_DE8DB63617E6);
@@ -371,6 +433,46 @@ mod os {
         }
     }
 
+    fn empty_mode() -> DEVMODEW {
+        // SAFETY: DEVMODEW is plain data; zero is a valid starting value.
+        let mut dm: DEVMODEW = unsafe { std::mem::zeroed() };
+        dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        dm
+    }
+
+    fn current_mode() -> Option<DEVMODEW> {
+        let mut dm = empty_mode();
+        // SAFETY: `dm` has its size set and is only written to.
+        let ok = unsafe { EnumDisplaySettingsW(null(), ENUM_CURRENT_SETTINGS, &mut dm) };
+        (ok != 0).then_some(dm)
+    }
+
+    fn mode_of(dm: &DEVMODEW) -> Mode {
+        Mode {
+            width: dm.dmPelsWidth,
+            height: dm.dmPelsHeight,
+            hz: dm.dmDisplayFrequency,
+        }
+    }
+
+    /// Every full-color mode of the main screen, and the one in use.
+    fn display_modes() -> (Vec<Mode>, Option<Mode>) {
+        let mut all = Vec::new();
+        for i in 0.. {
+            let mut dm = empty_mode();
+            // SAFETY: as in `current_mode`.
+            if unsafe { EnumDisplaySettingsW(null(), i, &mut dm) } == 0 {
+                break;
+            }
+            if dm.dmBitsPerPel == 32 && dm.dmPelsWidth >= 1024 {
+                all.push(mode_of(&dm));
+            }
+        }
+        all.sort_unstable();
+        all.dedup();
+        (all, current_mode().map(|dm| mode_of(&dm)))
+    }
+
     fn powershell(script: &str) -> Option<String> {
         let out = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
@@ -420,6 +522,38 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
             .flatten();
             st.volume = read.map(|(v, _)| v);
             st.muted = read.is_some_and(|(_, m)| m);
+        }
+
+        pub fn read_display(&mut self, st: &mut State) {
+            (st.modes, st.mode) = display_modes();
+            // SAFETY: only returns a window handle, null when no desktop shell runs.
+            st.console = Some(unsafe { GetShellWindow() }.is_null());
+        }
+
+        /// Changes the screen until the next change or restart; nothing is saved.
+        pub fn set_display(&mut self, mode: Mode) {
+            let Some(mut dm) = current_mode() else { return };
+            dm.dmPelsWidth = mode.width;
+            dm.dmPelsHeight = mode.height;
+            dm.dmDisplayFrequency = mode.hz;
+            dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+            // SAFETY: `dm` is a complete DEVMODEW that outlives the call.
+            unsafe { ChangeDisplaySettingsExW(null(), &dm, null_mut(), 0, null()) };
+        }
+
+        pub fn set_console(&mut self, on: bool) {
+            if on {
+                for exe in ["explorer.exe", "GameBar.exe", "GameBarFTServer.exe"] {
+                    let _ = Command::new("taskkill")
+                        .args(["/F", "/IM", exe])
+                        .creation_flags(0x0800_0000)
+                        .status();
+                }
+            } else {
+                // With no shell running, Explorer starts as the desktop again.
+                let _ = Command::new("explorer.exe").spawn();
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
         }
 
         pub fn read_outputs(&mut self, st: &mut State) {
@@ -544,6 +678,9 @@ mod os {
         pub fn read_volume(&mut self, _: &mut State) {}
         pub fn read_rest(&mut self, _: &mut State) {}
         pub fn read_outputs(&mut self, _: &mut State) {}
+        pub fn read_display(&mut self, _: &mut State) {}
+        pub fn set_display(&mut self, _: super::Mode) {}
+        pub fn set_console(&mut self, _: bool) {}
         pub fn set_output(&mut self, _: &str) {}
         pub fn set_volume(&mut self, _: u8) {}
         pub fn set_mute(&mut self, _: bool) {}
@@ -571,6 +708,17 @@ mod tests {
         parse("brightness=40\r\nwifi=1\nbt=0\njunk\nbt=x\n", &mut st);
         assert_eq!(st.brightness, Some(40));
         assert_eq!((st.wifi, st.bt), (Some(true), Some(false)));
+    }
+
+    #[test]
+    fn screen_modes() {
+        let m = |width, height, hz| Mode { width, height, hz };
+        let all = [m(1920, 1080, 120), m(1920, 1080, 60), m(1280, 720, 60)];
+        assert_eq!(resolutions(&all), [(1280, 720), (1920, 1080)]);
+        assert_eq!(rates(&all, (1920, 1080)), [60, 120]);
+        let now = all[0];
+        assert_eq!(with_size(&all, now, (1280, 720)), Some(m(1280, 720, 60)));
+        assert_eq!(with_size(&all, now, (800, 600)), None);
     }
 
     #[test]

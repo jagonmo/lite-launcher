@@ -2,7 +2,7 @@
 //! Wi-Fi, Bluetooth and power, without leaving the launcher.
 
 use super::*;
-use crate::controls::{self, Cmd, Output, State};
+use crate::controls::{self, Cmd, Mode, Output, State};
 use crate::metrics::{self, CpuTimes, Sample};
 
 const PANEL_W: f32 = 640.0;
@@ -13,31 +13,40 @@ enum Row {
     Volume,
     Output,
     Brightness,
+    Resolution,
+    Refresh,
     Wifi,
     Bluetooth,
+    Console,
+    Power,
     Reference,
-    Sleep,
-    Restart,
-    Shutdown,
 }
 
-const ROWS: [Row; 9] = [
+const ROWS: [Row; 10] = [
     Row::Volume,
     Row::Output,
     Row::Brightness,
+    Row::Resolution,
+    Row::Refresh,
     Row::Wifi,
     Row::Bluetooth,
-    Row::Sleep,
-    Row::Restart,
-    Row::Shutdown,
+    Row::Console,
+    Row::Power,
     Row::Reference,
 ];
+
+/// What the power row can do, chosen with left and right.
+const POWER: [Cmd; 3] = [Cmd::Sleep, Cmd::Restart, Cmd::Shutdown];
 
 pub(super) struct Panel {
     sel: usize,
     opened: Instant,
-    /// Restart and shut down ask for a second press.
+    /// Restart, shut down and console mode ask for a second press.
     armed: bool,
+    /// Choice on the power row.
+    power: usize,
+    /// Resolution or refresh rate picked but not applied yet.
+    pick: Option<Mode>,
     /// Readings of the system, renewed every `SAMPLE_EVERY` while the panel is open.
     now: Option<Sample>,
     cpu: Option<u8>,
@@ -62,6 +71,8 @@ impl Panel {
             sel: 0,
             opened,
             armed: false,
+            power: 0,
+            pick: None,
             now: metrics::sample(),
             cpu: None,
             cpu_before: metrics::cpu_times(),
@@ -130,6 +141,17 @@ impl App {
                 name: "Speakers (Realtek High Definition Audio)".into(),
             }],
             output: 0,
+            modes: vec![Mode {
+                width: 1920,
+                height: 1080,
+                hz: 120,
+            }],
+            mode: Some(Mode {
+                width: 1920,
+                height: 1080,
+                hz: 120,
+            }),
+            console: Some(false),
         };
     }
 
@@ -204,6 +226,12 @@ impl App {
                 let up = d == Dir::Right;
                 match row {
                     Row::Output => self.switch_output(up),
+                    Row::Resolution | Row::Refresh => self.pick_mode(row, up),
+                    Row::Power => {
+                        p.power = cycle(p.power, POWER.len(), up);
+                        p.armed = false;
+                        self.dirty = true;
+                    }
                     Row::Wifi if up => self.open_wifi(),
                     Row::Volume => {
                         if let Some(v) = self.controls.volume {
@@ -222,7 +250,33 @@ impl App {
             }
         }
         p.armed = false;
+        p.pick = None;
         self.dirty = true;
+    }
+
+    /// Browses resolutions or refresh rates; nothing changes until it is confirmed.
+    fn pick_mode(&mut self, row: Row, forward: bool) {
+        let Some(p) = self.panel.as_mut() else { return };
+        let Some(now) = p.pick.or(self.controls.mode) else {
+            return;
+        };
+        let modes = &self.controls.modes;
+        let size = (now.width, now.height);
+        let next = if row == Row::Resolution {
+            let all = controls::resolutions(modes);
+            let i = all.iter().position(|&r| r == size).unwrap_or(0);
+            all.get(cycle(i, all.len(), forward))
+                .and_then(|&r| controls::with_size(modes, now, r))
+        } else {
+            let all = controls::rates(modes, size);
+            let i = all.iter().position(|&r| r == now.hz).unwrap_or(0);
+            all.get(cycle(i, all.len(), forward))
+                .map(|&hz| Mode { hz, ..now })
+        };
+        if next.is_some() {
+            p.pick = next;
+            self.dirty = true;
+        }
     }
 
     fn switch_output(&mut self, forward: bool) {
@@ -232,6 +286,16 @@ impl App {
             self.send_control(Cmd::Output(self.controls.output));
             self.dirty = true;
         }
+    }
+
+    /// A dark rim around a switch on the selected row, or the accent one vanishes in it.
+    fn toggle_rim(&mut self, right: f32, y: f32, rh: f32, sc: f32) {
+        let (w, h) = ((92.0 * sc).round(), (54.0 * sc).round());
+        let k = self.shape(format!("pill:{w:.0}x{h:.0}"), || {
+            gfx::round_rect(w as u32, h as u32, h / 2.0)
+        });
+        let (x, y) = (right - w + 4.0 * sc, y + (rh - h) / 2.0);
+        self.draw_shape(&k, x, y, w, h, 1.0, PANEL_BG);
     }
 
     /// The accent box behind the selected entry.
@@ -299,22 +363,36 @@ impl App {
                 }
             }
             Row::Reference => self.save_reference(),
-            Row::Sleep => {
-                self.close_panel();
-                self.send_control(Cmd::Sleep);
-            }
-            Row::Restart | Row::Shutdown => {
-                if armed {
-                    self.close_panel();
-                    self.send_control(if row == Row::Restart {
-                        Cmd::Restart
-                    } else {
-                        Cmd::Shutdown
-                    });
-                } else if let Some(p) = self.panel.as_mut() {
-                    p.armed = true;
+            Row::Resolution | Row::Refresh => {
+                let pick = self.panel.as_mut().and_then(|p| p.pick.take());
+                if let Some(mode) = pick {
+                    self.send_control(Cmd::Display(mode));
                 }
             }
+            Row::Console => match self.controls.console {
+                // Closing the desktop asks twice; bringing it back does not.
+                Some(false) if !armed => self.arm(),
+                Some(on) => {
+                    self.controls.console = Some(!on);
+                    self.send_control(Cmd::Console(!on));
+                }
+                None => {}
+            },
+            Row::Power => {
+                let cmd = self.panel.as_ref().map_or(Cmd::Sleep, |p| POWER[p.power]);
+                if armed || cmd == Cmd::Sleep {
+                    self.close_panel();
+                    self.send_control(cmd);
+                } else {
+                    self.arm();
+                }
+            }
+        }
+    }
+
+    fn arm(&mut self) {
+        if let Some(p) = self.panel.as_mut() {
+            p.armed = true;
         }
     }
 
@@ -326,6 +404,7 @@ impl App {
             if p.sel != i && i < ROWS.len() {
                 p.sel = i;
                 p.armed = false;
+                p.pick = None;
                 self.dirty = true;
             }
         }
@@ -342,6 +421,10 @@ impl App {
             return self.open_wifi();
         }
         let Some(&row) = ROWS.get(i) else { return };
+        // Touch has no left and right: tapping the value changes it, the name applies it.
+        if matches!(row, Row::Resolution | Row::Refresh | Row::Power) && at >= 0.55 {
+            return self.panel_step(Dir::Right);
+        }
         let level = match row {
             Row::Volume => self.controls.volume.map(|_| 0),
             Row::Brightness => self.controls.brightness.map(|_| 10),
@@ -360,6 +443,7 @@ impl App {
     pub(super) fn draw_panel(&mut self, l: &Lay) {
         let Some(p) = self.panel.as_ref() else { return };
         let (sel, armed, opened) = (p.sel, p.armed, p.opened);
+        let (power, pick) = (p.power, p.pick);
         let sc = l.sc;
         let s = self.s;
         let acc = self.settings.accent;
@@ -393,7 +477,7 @@ impl App {
         let mut y = 140.0 * sc;
         let (rh, rx, rw) = (68.0 * sc, x0 + pad - 16.0 * sc, w - 2.0 * pad + 32.0 * sc);
         for (i, row) in ROWS.into_iter().enumerate() {
-            if row == Row::Sleep || row == Row::Reference {
+            if row == Row::Console || row == Row::Reference {
                 y += 10.0 * sc;
                 fill(
                     &mut self.canvas,
@@ -416,17 +500,54 @@ impl App {
                 Row::Brightness => (s.brightness, st.brightness),
                 Row::Wifi => ("Wi-Fi  ›", None),
                 Row::Bluetooth => ("Bluetooth", None),
-                Row::Sleep => (s.sleep, None),
+                Row::Resolution => (s.resolution, None),
+                Row::Refresh => (s.refresh_rate, None),
+                Row::Console | Row::Power if armed && i == sel => (s.press_again, None),
+                Row::Console => (s.console_mode, None),
+                Row::Power => (s.power, None),
                 Row::Reference => (s.save_reference, None),
-                Row::Restart if armed && i == sel => (s.press_again, None),
-                Row::Restart => (s.restart, None),
-                Row::Shutdown if armed && i == sel => (s.press_again, None),
-                Row::Shutdown => (s.shut_down, None),
             };
             let (_, th) = self.text_size(label, 30.0 * sc, true);
             let ty = y + (rh - th) / 2.0;
             self.draw_text(label, 30.0 * sc, on, None, rx + 24.0 * sc, ty, WHITE, 1.0);
             let value = match row {
+                // "‹ 120 Hz ›"; with a pending change, how to apply it.
+                Row::Resolution | Row::Refresh => {
+                    Some(match pick.filter(|_| i == sel).or(st.mode) {
+                        Some(m) => {
+                            let v = if row == Row::Resolution {
+                                format!("{}×{}", m.width, m.height)
+                            } else {
+                                format!("{} Hz", m.hz)
+                            };
+                            if i == sel && pick.is_some_and(|p| Some(p) != st.mode) {
+                                format!("‹ {v} ›  {}", s.apply)
+                            } else {
+                                v
+                            }
+                        }
+                        None => "…".into(),
+                    })
+                }
+                Row::Power => {
+                    let name = match POWER[power] {
+                        Cmd::Restart => s.restart,
+                        Cmd::Shutdown => s.shut_down,
+                        _ => s.sleep,
+                    };
+                    Some(format!("‹ {name} ›"))
+                }
+                Row::Console => match st.console {
+                    Some(v) => {
+                        let right = rx + rw - 24.0 * sc;
+                        if on {
+                            self.toggle_rim(right, y, rh, sc);
+                        }
+                        self.draw_toggle(right, y + rh / 2.0, v, sc, 1.0);
+                        None
+                    }
+                    None => Some("…".into()),
+                },
                 Row::Output => {
                     let name = st.outputs.get(st.output).map_or("…", |o| o.name.as_str());
                     // Whatever the label leaves free.
@@ -444,13 +565,7 @@ impl App {
                         Some(v) => {
                             let right = rx + rw - 24.0 * sc;
                             if on {
-                                // A dark rim, or the accent switch vanishes in the highlight.
-                                let (w, h) = ((92.0 * sc).round(), (54.0 * sc).round());
-                                let pk = self.shape(format!("pill:{w:.0}x{h:.0}"), || {
-                                    gfx::round_rect(w as u32, h as u32, h / 2.0)
-                                });
-                                let (bx, by) = (right - w + 4.0 * sc, y + (rh - h) / 2.0);
-                                self.draw_shape(&pk, bx, by, w, h, 1.0, PANEL_BG);
+                                self.toggle_rim(right, y, rh, sc);
                             }
                             self.draw_toggle(right, y + rh / 2.0, v, sc, 1.0);
                             None
@@ -513,7 +628,7 @@ impl App {
             now.processes,
             s.processes
         );
-        self.draw_text(&line, 24.0 * sc, false, None, x, y, WHITE, 1.0);
+        self.draw_text(&line, 22.0 * sc, false, None, x, y, WHITE, 1.0);
         let line = match reference {
             Some(r) => format!(
                 "{}: {:.1} GB, {} {} ({:+.1} GB, {:+})",
