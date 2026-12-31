@@ -158,7 +158,7 @@ also edit by hand:
 | Platform | Windows | Linux | How it launches |
 |----------|---------|-------|-----------------|
 | Steam    | registry `HKCU\Software\Valve\Steam` → `libraryfolders.vdf` → `appmanifest_*.acf` | `~/.local/share/Steam`, `~/.steam/steam`, Flatpak | Windows: `steam.exe -silent -applaunch <appid>`; Linux: `steam://rungameid/<appid>` |
-| Epic     | `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`, plus Epic's `.url` shortcuts on the desktop and Start menu | through Heroic | `com.epicgames.launcher://…?action=launch&silent=true` |
+| Epic     | `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`, plus Epic's `.url` shortcuts on the desktop and Start menu and the newer launcher's `%LOCALAPPDATA%\com.epicgames.eglv2\installations.jsonl` | through Heroic | `com.epicgames.launcher://…?action=launch&silent=true` |
 | Xbox / Game Pass | `X:\XboxGames\*\Content\MicrosoftGame.config` on every drive | — | `shell:AppsFolder\<package>!<app>` |
 | GOG      | registry `HKLM\SOFTWARE\GOG.com\Games` | through Heroic | the game's executable |
 | EA app   | installed programs with `__Installer\installerdata.xml` | — | `origin2://game/launch?offerIds=<id>` |

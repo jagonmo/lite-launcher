@@ -1,4 +1,6 @@
-//! Epic Games: JSON manifests in `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`.
+//! Epic Games. Older launchers: JSON manifests in
+//! `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`. Newer ones: an append-only log in
+//! `%LOCALAPPDATA%\com.epicgames.eglv2\installations.jsonl`.
 //! (On Linux, Epic games come through Heroic: see `heroic.rs`.)
 
 use super::{Art, Game, Launch};
@@ -58,6 +60,83 @@ pub fn parse_shortcut(file_stem: &str, text: &str) -> Option<Game> {
     })
 }
 
+/// Reads `installations.jsonl`. Each line is one state of an installation; the last one wins.
+/// It has no display name, so the install folder's name is used.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn parse_installations(text: &str) -> Vec<Game> {
+    let mut latest: Vec<(String, Value)> = Vec::new();
+    for v in text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+    {
+        let Some(id) = v.get("installationId").and_then(Value::as_str) else {
+            continue; // the header line
+        };
+        let id = id.to_string();
+        // An update writes an incomplete line first: keep showing the installed game.
+        if v.get("complete").and_then(Value::as_bool) != Some(true) {
+            continue;
+        }
+        match latest.iter_mut().find(|(i, _)| *i == id) {
+            Some(e) => e.1 = v,
+            None => latest.push((id, v)),
+        }
+    }
+    latest
+        .iter()
+        .filter_map(|(_, v)| installed_game(v))
+        .collect()
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn installed_game(v: &Value) -> Option<Game> {
+    let s = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
+    if s("parentInstallationId").is_some() {
+        return None; // prerequisite or add-on of another install
+    }
+    let (ns, item, app) = (s("namespace")?, s("itemId")?, s("artifactId")?);
+    let name = s("dir")?
+        .trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .filter(|n| !n.is_empty())?;
+    Some(Game {
+        id: format!("epic:{app}"),
+        name: name.to_string(),
+        art: Art::default(),
+        last_played: 0,
+        platform: "Epic".into(),
+        launch: Launch::Uri(format!(
+            "com.epicgames.launcher://apps/{ns}%3A{item}%3A{app}?action=launch&silent=true"
+        )),
+    })
+}
+
+/// The installations still on disk (an uninstalled game may stay in the log).
+#[cfg(windows)]
+fn installations() -> Vec<Game> {
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+        return Vec::new();
+    };
+    let file = std::path::PathBuf::from(local).join(r"com.epicgames.eglv2\installations.jsonl");
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Vec::new();
+    };
+    let present: String = text
+        .lines()
+        .filter(|l| {
+            serde_json::from_str::<Value>(l).is_ok_and(|v| {
+                v.get("dir")
+                    .and_then(Value::as_str)
+                    .is_some_and(|d| std::path::Path::new(d).join(".egstore").is_dir())
+            })
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    parse_installations(&present)
+}
+
 /// Adds the games found only through shortcuts; a manifest wins (it has the proper name).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn merge(games: &mut Vec<Game>, shortcuts: impl IntoIterator<Item = Game>) {
@@ -96,6 +175,8 @@ fn shortcuts() -> Vec<Game> {
 pub fn scan() -> Vec<Game> {
     let mut games = manifests();
     merge(&mut games, shortcuts());
+    // Last: a shortcut has the game's proper name, this log only has its folder.
+    merge(&mut games, installations());
     games
 }
 
@@ -153,6 +234,25 @@ mod tests {
         merge(&mut games, [g]);
         assert_eq!(games.len(), 1);
         assert!(parse_shortcut("Web", "URL=https://example.com").is_none());
+    }
+
+    #[test]
+    fn new_launcher_log() {
+        let text = concat!(
+            r#"{"version":1,"entries":0}"#,
+            "\n",
+            r#"{"installationId":"a","complete":false,"namespace":"n","itemId":"i","artifactId":"app","dir":"D:\\Games\\Alan Wake 2"}"#,
+            "\n",
+            r#"{"installationId":"a","complete":true,"namespace":"n","itemId":"i","artifactId":"app","dir":"D:\\Games\\Alan Wake 2"}"#,
+            "\n",
+            r#"{"installationId":"b","complete":true,"parentInstallationId":"a","namespace":"n","itemId":"j","artifactId":"pre","dir":"D:\\Games\\Pre"}"#,
+        );
+        let games = parse_installations(text);
+        assert_eq!(games.len(), 1);
+        assert_eq!(
+            (games[0].id.as_str(), games[0].name.as_str()),
+            ("epic:app", "Alan Wake 2")
+        );
     }
 
     #[test]
