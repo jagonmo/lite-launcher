@@ -758,9 +758,11 @@ impl App {
                 .filter(|_| !self.released)
                 .map(|t| t + RELEASE_DELAY);
         }
-        let w = self.wall.as_ref()?;
-        w.frames.as_ref()?;
-        Some(w.next)
+        let wall = self
+            .wall
+            .as_ref()
+            .and_then(|w| w.frames.as_ref().map(|_| w.next));
+        wall.into_iter().chain(self.panel_wake()).min()
     }
 
     /// Advances to the next frame of the animated wallpaper if it is due.
@@ -1541,6 +1543,7 @@ impl App {
     /// Collects what the threads finished loading and the network state.
     pub fn poll_background(&mut self) {
         self.poll_controls();
+        self.poll_metrics();
         if !self.focused
             && !self.released
             && self

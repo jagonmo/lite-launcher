@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::controls::{self, Cmd, Output, State};
+use crate::metrics::{self, CpuTimes, Sample};
 
 const PANEL_W: f32 = 640.0;
 const PANEL_BG: Rgb = (18, 20, 28);
@@ -14,12 +15,13 @@ enum Row {
     Brightness,
     Wifi,
     Bluetooth,
+    Reference,
     Sleep,
     Restart,
     Shutdown,
 }
 
-const ROWS: [Row; 8] = [
+const ROWS: [Row; 9] = [
     Row::Volume,
     Row::Output,
     Row::Brightness,
@@ -28,6 +30,7 @@ const ROWS: [Row; 8] = [
     Row::Sleep,
     Row::Restart,
     Row::Shutdown,
+    Row::Reference,
 ];
 
 pub(super) struct Panel {
@@ -35,6 +38,34 @@ pub(super) struct Panel {
     opened: Instant,
     /// Restart and shut down ask for a second press.
     armed: bool,
+    /// Readings of the system, renewed every `SAMPLE_EVERY` while the panel is open.
+    now: Option<Sample>,
+    cpu: Option<u8>,
+    cpu_before: Option<CpuTimes>,
+    reference: Option<Sample>,
+    sampled: Instant,
+}
+
+const SAMPLE_EVERY: Duration = Duration::from_secs(2);
+
+/// Where the reference reading is kept, so it survives restarts.
+fn reference_file() -> std::path::PathBuf {
+    crate::platform::config_dir_in_use().join("metrics.json")
+}
+
+impl Panel {
+    fn new(opened: Instant) -> Panel {
+        Panel {
+            sel: 0,
+            opened,
+            armed: false,
+            now: metrics::sample(),
+            cpu: None,
+            cpu_before: metrics::cpu_times(),
+            reference: metrics::load(&reference_file()),
+            sampled: Instant::now(),
+        }
+    }
 }
 
 /// Next slider value: steps of `step`, never below `min`.
@@ -69,11 +100,7 @@ impl App {
         }
         self.menu = None;
         self.mouse_away = false;
-        self.panel = Some(Panel {
-            sel: 0,
-            opened: Instant::now(),
-            armed: false,
-        });
+        self.panel = Some(Panel::new(Instant::now()));
         self.send_control(Cmd::Refresh);
         self.dirty = true;
     }
@@ -86,11 +113,7 @@ impl App {
 
     /// For `--screenshot --panel`: sample values, without touching the system.
     pub fn test_open_panel(&mut self) {
-        self.panel = Some(Panel {
-            sel: 0,
-            opened: Instant::now() - Duration::from_secs(1),
-            armed: false,
-        });
+        self.panel = Some(Panel::new(Instant::now() - Duration::from_secs(1)));
         self.controls = State {
             volume: Some(65),
             muted: false,
@@ -103,6 +126,36 @@ impl App {
             }],
             output: 0,
         };
+    }
+
+    /// When the panel wants its next reading.
+    pub(super) fn panel_wake(&self) -> Option<Instant> {
+        self.panel.as_ref().map(|p| p.sampled + SAMPLE_EVERY)
+    }
+
+    pub(super) fn poll_metrics(&mut self) {
+        let Some(p) = self.panel.as_mut() else { return };
+        if p.sampled.elapsed() < SAMPLE_EVERY {
+            return;
+        }
+        let cpu = metrics::cpu_times();
+        p.cpu = p
+            .cpu_before
+            .zip(cpu)
+            .and_then(|(a, b)| metrics::cpu_percent(a, b));
+        p.cpu_before = cpu;
+        p.now = metrics::sample();
+        p.sampled = Instant::now();
+        self.dirty = true;
+    }
+
+    fn save_reference(&mut self) {
+        let Some(p) = self.panel.as_mut() else { return };
+        let Some(now) = p.now else { return };
+        match metrics::save(&reference_file(), now) {
+            Ok(()) => p.reference = Some(now),
+            Err(e) => self.set_status(format!("metrics.json: {e}")),
+        }
     }
 
     fn send_control(&mut self, cmd: Cmd) {
@@ -215,6 +268,7 @@ impl App {
                     self.send_control(Cmd::Bluetooth(!on));
                 }
             }
+            Row::Reference => self.save_reference(),
             Row::Sleep => {
                 self.close_panel();
                 self.send_control(Cmd::Sleep);
@@ -294,10 +348,10 @@ impl App {
         );
 
         let mut y = 140.0 * sc;
-        let (rh, rx, rw) = (78.0 * sc, x0 + pad - 16.0 * sc, w - 2.0 * pad + 32.0 * sc);
+        let (rh, rx, rw) = (68.0 * sc, x0 + pad - 16.0 * sc, w - 2.0 * pad + 32.0 * sc);
         for (i, row) in ROWS.into_iter().enumerate() {
-            if row == Row::Sleep {
-                y += 16.0 * sc;
+            if row == Row::Sleep || row == Row::Reference {
+                y += 10.0 * sc;
                 fill(
                     &mut self.canvas,
                     x0 + pad,
@@ -307,7 +361,7 @@ impl App {
                     (60, 66, 84),
                     1.0,
                 );
-                y += 20.0 * sc;
+                y += 12.0 * sc;
             }
             let on = i == sel && !self.mouse_away;
             if on {
@@ -323,6 +377,7 @@ impl App {
                 Row::Wifi => ("Wi-Fi", None),
                 Row::Bluetooth => ("Bluetooth", None),
                 Row::Sleep => (s.sleep, None),
+                Row::Reference => (s.save_reference, None),
                 Row::Restart if armed && i == sel => (s.press_again, None),
                 Row::Restart => (s.restart, None),
                 Row::Shutdown if armed && i == sel => (s.press_again, None),
@@ -342,8 +397,27 @@ impl App {
                 Row::Volume | Row::Brightness => {
                     Some(level.map_or("…".into(), |v| format!("{v}%")))
                 }
-                Row::Wifi => Some(on_off(s, st.wifi)),
-                Row::Bluetooth => Some(on_off(s, st.bt)),
+                // Radios are switches; "…" until the state is known.
+                Row::Wifi | Row::Bluetooth => {
+                    let state = if row == Row::Wifi { st.wifi } else { st.bt };
+                    match state {
+                        Some(v) => {
+                            let right = rx + rw - 24.0 * sc;
+                            if on {
+                                // A dark rim, or the accent switch vanishes in the highlight.
+                                let (w, h) = ((92.0 * sc).round(), (54.0 * sc).round());
+                                let pk = self.shape(format!("pill:{w:.0}x{h:.0}"), || {
+                                    gfx::round_rect(w as u32, h as u32, h / 2.0)
+                                });
+                                let (bx, by) = (right - w + 4.0 * sc, y + (rh - h) / 2.0);
+                                self.draw_shape(&pk, bx, by, w, h, 1.0, PANEL_BG);
+                            }
+                            self.draw_toggle(right, y + rh / 2.0, v, sc, 1.0);
+                            None
+                        }
+                        None => Some("…".into()),
+                    }
+                }
                 _ => None,
             };
             if let Some(v) = level {
@@ -377,16 +451,41 @@ impl App {
                 );
             }
             self.hits.push((Hit::PanelRow(i), (rx, y, rw, rh)));
-            y += rh + 8.0 * sc;
+            y += rh + 6.0 * sc;
         }
+        self.draw_metrics(x0 + pad, y + 8.0 * sc, sc);
     }
 }
 
-fn on_off(s: &Strings, v: Option<bool>) -> String {
-    match v {
-        Some(true) => s.on.to_string(),
-        Some(false) => s.off.to_string(),
-        None => "…".into(),
+impl App {
+    /// The current reading and, below it, how it differs from the saved one.
+    fn draw_metrics(&mut self, x: f32, y: f32, sc: f32) {
+        let Some(p) = self.panel.as_ref() else { return };
+        let (now, cpu, reference) = (p.now, p.cpu, p.reference);
+        let Some(now) = now else { return };
+        let s = self.s;
+        let cpu = cpu.map_or("…".into(), |c| format!("{c}%"));
+        let line = format!(
+            "RAM {:.1} / {:.1} GB · CPU {cpu} · {} {}",
+            metrics::gb(now.used),
+            metrics::gb(now.total),
+            now.processes,
+            s.processes
+        );
+        self.draw_text(&line, 24.0 * sc, false, None, x, y, WHITE, 1.0);
+        let line = match reference {
+            Some(r) => format!(
+                "{}: {:.1} GB, {} {} ({:+.1} GB, {:+})",
+                s.reference,
+                metrics::gb(r.used),
+                r.processes,
+                s.processes,
+                metrics::gb(now.used) - metrics::gb(r.used),
+                i64::from(now.processes) - i64::from(r.processes),
+            ),
+            None => s.no_reference.to_string(),
+        };
+        self.draw_text(&line, 22.0 * sc, false, None, x, y + 36.0 * sc, SOFT, 1.0);
     }
 }
 
