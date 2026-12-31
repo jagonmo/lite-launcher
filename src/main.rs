@@ -10,6 +10,7 @@ mod gfx;
 mod i18n;
 mod input;
 mod library;
+mod metrics;
 mod platform;
 mod settings;
 mod sound;
