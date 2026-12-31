@@ -414,6 +414,8 @@ pub struct App {
     pub boot_start: Instant,
     pub time_override: Option<f32>,
     sound_played: bool,
+    /// The startup animation reached its end.
+    boot_done: bool,
     audio: Option<sdl2::AudioSubsystem>,
     playing: Option<sdl2::audio::AudioQueue<i16>>,
 
@@ -534,6 +536,7 @@ impl App {
             boot_start: Instant::now(),
             time_override: None,
             sound_played: false,
+            boot_done: false,
             audio,
             playing: None,
             net: Net::default(),
@@ -1351,6 +1354,12 @@ impl App {
 
     /// A game (or another app) took the foreground: drop every cached texture and give the
     /// memory back to the system, so the game gets it. Everything is rebuilt on return.
+    /// The startup animation is still playing. It finishes even without focus: at sign-in
+    /// Windows may take the focus away for a moment, which would freeze it halfway.
+    pub fn booting(&self) -> bool {
+        !self.boot_done
+    }
+
     /// The window lost focus: memory is released if it stays unfocused for `RELEASE_DELAY`.
     pub fn focus_lost(&mut self) {
         self.focused = false;
@@ -1447,7 +1456,7 @@ impl App {
         }
         while let Ok(Loaded { key, img, fallback }) = self.loader.rx.try_recv() {
             self.pending.remove(&key);
-            if !self.focused {
+            if !self.focused && !self.booting() {
                 continue; // memory was released for the game; it is requested again on return
             }
             match img.and_then(|i| upload(&self.tc, &i)) {
@@ -1793,6 +1802,8 @@ impl App {
         if ui_t < T_DONE {
             self.animating = true;
             self.anim_reason = "boot";
+        } else {
+            self.boot_done = true;
         }
         if self.settings.boot_animation
             && self.settings.boot_sound
