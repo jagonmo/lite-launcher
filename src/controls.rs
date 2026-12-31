@@ -533,6 +533,25 @@ Await ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.R
 $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
 "#;
 
+    /// What console mode closes: the desktop, its overlays and the vendors' control apps,
+    /// none of which a game needs. Windows starts them again on demand or at the next
+    /// sign-in. Services are left alone (that takes admin rights).
+    const DESKTOP_PROCESSES: [&str; 13] = [
+        "explorer.exe",
+        "GameBar.exe",
+        "GameBarFTServer.exe",
+        "TextInputHost.exe",
+        "TabTip.exe",
+        "CrossDeviceResume.exe",
+        "CommandCenter.exe",
+        "CommandCenterOsd.exe",
+        "ArmouryCrateSE.UserSessionHelper.exe",
+        "RadeonSoftware.exe",
+        "AMDRSSrcExt.exe",
+        "AMDRSServ.exe",
+        "cncmd.exe",
+    ];
+
     pub struct Os;
 
     impl Os {
@@ -585,12 +604,13 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
 
         pub fn set_console(&mut self, on: bool) {
             if on {
-                for exe in ["explorer.exe", "GameBar.exe", "GameBarFTServer.exe"] {
-                    let _ = Command::new("taskkill")
-                        .args(["/F", "/IM", exe])
-                        .creation_flags(0x0800_0000)
-                        .status();
+                let mut kill = Command::new("taskkill");
+                kill.arg("/F");
+                for exe in DESKTOP_PROCESSES {
+                    kill.args(["/IM", exe]);
                 }
+                // Missing ones, and those that need admin rights, are simply reported.
+                let _ = kill.creation_flags(0x0800_0000).status();
             } else {
                 // With no shell running, Explorer starts as the desktop again.
                 let _ = Command::new("explorer.exe").spawn();

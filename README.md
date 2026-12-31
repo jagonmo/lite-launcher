@@ -84,7 +84,10 @@ full screen is minimized while the panel is open, and a game may keep reading th
 is open. Armoury Crate, if installed, reacts to the same buttons. Codes of the buttons pressed
 are kept in `buttons.log` next to `games.json`.
 
-LiteGame starts in console mode (no Windows desktop) when full screen; turn it off in Settings.
+LiteGame starts in console mode when full screen: it closes the Windows desktop, Game Bar, the
+touch keyboard, ASUS Command Center and AMD's Radeon Software. Turn it off in Settings.
+`scripts/trim-services.ps1` (run once, as administrator; `-Undo` reverts it) also disables
+services a handheld used only for games does not need, printing and file sharing among them.
 
 **Game resolution** (Windows) and **game FPS limit** (30, 45, 60, 75, 90 or 120; AMD GPUs,
 through the driver's own limiter) are picked with left and right. They apply when a game starts
