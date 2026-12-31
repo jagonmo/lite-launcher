@@ -33,8 +33,74 @@ pub fn parse_manifest(json: &str) -> Option<Game> {
     })
 }
 
+/// Turns a desktop or Start menu `.url` shortcut made by Epic into a game. Used when there is
+/// no manifest for it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn parse_shortcut(file_stem: &str, text: &str) -> Option<Game> {
+    let url = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("URL="))
+        .filter(|u| u.starts_with("com.epicgames.launcher://apps/"))?;
+    let path = url.strip_prefix("com.epicgames.launcher://apps/")?;
+    let path = path.split('?').next()?;
+    // "namespace:item:app" (the colons may be escaped), or just "app".
+    let app = path.replace("%3A", ":");
+    let app = app.rsplit(':').next().filter(|a| !a.is_empty())?;
+    Some(Game {
+        id: format!("epic:{app}"),
+        name: file_stem.to_string(),
+        art: Art::default(),
+        last_played: 0,
+        platform: "Epic".into(),
+        launch: Launch::Uri(format!(
+            "com.epicgames.launcher://apps/{path}?action=launch&silent=true"
+        )),
+    })
+}
+
+/// Adds the games found only through shortcuts; a manifest wins (it has the proper name).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn merge(games: &mut Vec<Game>, shortcuts: impl IntoIterator<Item = Game>) {
+    for g in shortcuts {
+        if !games.iter().any(|o| o.id == g.id) {
+            games.push(g);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn shortcuts() -> Vec<Game> {
+    use std::path::PathBuf;
+    let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    let start = r"Microsoft\Windows\Start Menu\Programs";
+    [
+        env("USERPROFILE").map(|h| h.join("Desktop")),
+        env("USERPROFILE").map(|h| h.join(r"OneDrive\Desktop")),
+        env("PUBLIC").map(|p| p.join("Desktop")),
+        env("APPDATA").map(|p| p.join(start)),
+        env("ProgramData").map(|p| p.join(start)),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|d| std::fs::read_dir(d).ok())
+    .flat_map(|rd| rd.flatten().map(|e| e.path()))
+    .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("url")))
+    .filter_map(|p| {
+        let text = std::fs::read_to_string(&p).ok()?;
+        parse_shortcut(&p.file_stem()?.to_string_lossy(), &text)
+    })
+    .collect()
+}
+
 #[cfg(windows)]
 pub fn scan() -> Vec<Game> {
+    let mut games = manifests();
+    merge(&mut games, shortcuts());
+    games
+}
+
+#[cfg(windows)]
+fn manifests() -> Vec<Game> {
     use std::path::PathBuf;
     let Some(pd) = std::env::var_os("ProgramData") else {
         return Vec::new();
@@ -72,6 +138,21 @@ mod tests {
             g.launch.to_string(),
             "com.epicgames.launcher://apps/ns1%3Aitem1%3ADove?action=launch&silent=true"
         );
+    }
+
+    #[test]
+    fn game_from_shortcut() {
+        let text = "[InternetShortcut]\r\nURL=com.epicgames.launcher://apps/ns:item:app1?action=launch\r\n";
+        let g = parse_shortcut("DOOMBLADE", text).unwrap();
+        assert_eq!((g.id.as_str(), g.name.as_str()), ("epic:app1", "DOOMBLADE"));
+        assert_eq!(
+            g.launch.to_string(),
+            "com.epicgames.launcher://apps/ns:item:app1?action=launch&silent=true"
+        );
+        let mut games = vec![g.clone()];
+        merge(&mut games, [g]);
+        assert_eq!(games.len(), 1);
+        assert!(parse_shortcut("Web", "URL=https://example.com").is_none());
     }
 
     #[test]
