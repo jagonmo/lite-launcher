@@ -5,13 +5,23 @@
 use std::sync::mpsc::{Receiver, Sender};
 
 /// What the panel shows. `None` = not read yet or not available on this device.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub volume: Option<u8>,
     pub muted: bool,
     pub brightness: Option<u8>,
     pub wifi: Option<bool>,
     pub bt: Option<bool>,
+    /// Audio outputs that are plugged in, and which one is in use.
+    pub outputs: Vec<Output>,
+    pub output: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Output {
+    /// The system's identifier, used to select it.
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +29,8 @@ pub enum Cmd {
     Refresh,
     Volume(u8),
     Mute(bool),
+    /// Position in `State::outputs`.
+    Output(usize),
     Brightness(u8),
     Wifi(bool),
     Bluetooth(bool),
@@ -72,9 +84,10 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                 Cmd::Refresh => {
                     // Volume is instant; show it before asking for the slow ones.
                     os.read_volume(&mut st);
-                    send(st);
+                    os.read_outputs(&mut st);
+                    send(st.clone());
                     os.read_rest(&mut st);
-                    send(st);
+                    send(st.clone());
                 }
                 Cmd::Volume(v) => {
                     os.set_volume(v);
@@ -84,6 +97,15 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                     os.set_mute(m);
                     st.muted = m;
                 }
+                Cmd::Output(i) => {
+                    if let Some(o) = st.outputs.get(i) {
+                        os.set_output(&o.id);
+                        // Each device has its own volume.
+                        os.read_volume(&mut st);
+                        os.read_outputs(&mut st);
+                        send(st.clone());
+                    }
+                }
                 Cmd::Brightness(v) => {
                     os.set_brightness(v);
                     st.brightness = Some(v);
@@ -91,7 +113,7 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                 Cmd::Wifi(on) | Cmd::Bluetooth(on) => {
                     os.set_radio(matches!(c, Cmd::Wifi(_)), on);
                     os.read_rest(&mut st); // what really happened
-                    send(st);
+                    send(st.clone());
                 }
                 Cmd::Sleep | Cmd::Restart | Cmd::Shutdown => os.power(c),
             }
@@ -101,14 +123,14 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
 
 #[cfg(windows)]
 mod os {
-    use super::{parse, Cmd, State};
+    use super::{parse, Cmd, Output, State};
     use std::ffi::c_void;
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     use std::ptr::{null, null_mut};
     use windows_sys::core::{GUID, HRESULT};
     use windows_sys::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
     };
 
     const CLSID_ENUMERATOR: GUID = GUID::from_u128(0xBCDE0395_E52F_467C_8E3D_C4579291692E);
@@ -123,6 +145,151 @@ mod os {
     const GET_SCALAR: usize = 9;
     const SET_MUTE: usize = 14;
     const GET_MUTE: usize = 15;
+    const ENUM_ENDPOINTS: usize = 3;
+    const COUNT: usize = 3;
+    const ITEM: usize = 4;
+    const OPEN_PROPERTIES: usize = 4;
+    const GET_VALUE: usize = 5;
+    const GET_ID: usize = 5;
+    const SET_DEFAULT: usize = 13;
+
+    // Windows has no public way to choose the output; this is the interface that the sound
+    // control panel (and audio switcher programs) use.
+    const CLSID_POLICY: GUID = GUID::from_u128(0x870AF99C_171D_4F9E_AF0D_E63DF40C2BC9);
+    const IID_POLICY: GUID = GUID::from_u128(0xF8679F50_850A_41CF_9C72_430F290290C8);
+
+    /// `PKEY_Device_FriendlyName`.
+    #[repr(C)]
+    struct PropertyKey(GUID, u32);
+    const FRIENDLY_NAME: PropertyKey =
+        PropertyKey(GUID::from_u128(0xA45C254E_DF1C_4EFD_8020_67D146A850E0), 14);
+
+    /// The parts of a `PROPVARIANT` holding a string.
+    #[repr(C)]
+    struct PropVariant {
+        kind: u16,
+        reserved: [u16; 3],
+        text: *mut u16,
+        rest: usize,
+    }
+    const VT_LPWSTR: u16 = 31;
+
+    /// Copies a string the system allocated and frees it.
+    ///
+    /// # Safety
+    /// `p` must be null or a NUL-terminated string allocated with `CoTaskMemAlloc`.
+    unsafe fn take_string(p: *mut u16) -> Option<String> {
+        if p.is_null() {
+            return None;
+        }
+        let len = (0..).take_while(|&i| *p.add(i) != 0).count();
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+        CoTaskMemFree(p as *const c_void);
+        Some(s)
+    }
+
+    /// The system's list of audio devices.
+    ///
+    /// # Safety
+    /// COM must be initialized on this thread; the caller releases the result.
+    unsafe fn enumerator() -> Option<*mut c_void> {
+        let mut list = null_mut();
+        let hr = CoCreateInstance(
+            &CLSID_ENUMERATOR,
+            null_mut(),
+            CLSCTX_ALL,
+            &IID_ENUMERATOR,
+            &mut list,
+        );
+        (hr >= 0 && !list.is_null()).then_some(list)
+    }
+
+    /// # Safety
+    /// `device` must be a live `IMMDevice`.
+    unsafe fn device_id(device: *mut c_void) -> Option<String> {
+        type GetId = unsafe extern "system" fn(*mut c_void, *mut *mut u16) -> HRESULT;
+        let get: GetId = method(device, GET_ID);
+        let mut p = null_mut();
+        (get(device, &mut p) >= 0).then(|| take_string(p)).flatten()
+    }
+
+    /// # Safety
+    /// `device` must be a live `IMMDevice`.
+    unsafe fn device_name(device: *mut c_void) -> Option<String> {
+        type Open = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT;
+        type GetValue =
+            unsafe extern "system" fn(*mut c_void, *const PropertyKey, *mut PropVariant) -> HRESULT;
+        let open: Open = method(device, OPEN_PROPERTIES);
+        let mut store = null_mut();
+        if open(device, 0 /* STGM_READ */, &mut store) < 0 || store.is_null() {
+            return None;
+        }
+        let get: GetValue = method(store, GET_VALUE);
+        let mut value = PropVariant {
+            kind: 0,
+            reserved: [0; 3],
+            text: null_mut(),
+            rest: 0,
+        };
+        let hr = get(store, &FRIENDLY_NAME, &mut value);
+        release(store);
+        (hr >= 0 && value.kind == VT_LPWSTR)
+            .then(|| take_string(value.text))
+            .flatten()
+    }
+
+    /// The active outputs and the position of the one in use.
+    fn outputs() -> Option<(Vec<Output>, usize)> {
+        type Enum = unsafe extern "system" fn(*mut c_void, i32, u32, *mut *mut c_void) -> HRESULT;
+        type Count = unsafe extern "system" fn(*mut c_void, *mut u32) -> HRESULT;
+        type Item = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT;
+        type GetDefault =
+            unsafe extern "system" fn(*mut c_void, i32, i32, *mut *mut c_void) -> HRESULT;
+        // SAFETY: each pointer is checked before use and released once; the vtable positions
+        // and signatures are those of the Core Audio headers.
+        unsafe {
+            let list = enumerator()?;
+            let get_default: GetDefault = method(list, GET_DEFAULT_ENDPOINT);
+            let mut device = null_mut();
+            let mut current = None;
+            if get_default(list, 0, 1, &mut device) >= 0 && !device.is_null() {
+                current = device_id(device);
+                release(device);
+            }
+            let enumerate: Enum = method(list, ENUM_ENDPOINTS);
+            let mut all = null_mut();
+            let hr = enumerate(
+                list, 0, /* eRender */
+                1, /* DEVICE_STATE_ACTIVE */
+                &mut all,
+            );
+            release(list);
+            if hr < 0 || all.is_null() {
+                return None;
+            }
+            let count: Count = method(all, COUNT);
+            let item: Item = method(all, ITEM);
+            let mut n = 0;
+            count(all, &mut n);
+            let mut out = Vec::new();
+            for i in 0..n {
+                let mut device = null_mut();
+                if item(all, i, &mut device) < 0 || device.is_null() {
+                    continue;
+                }
+                if let (Some(id), Some(name)) = (device_id(device), device_name(device)) {
+                    out.push(Output { id, name });
+                }
+                release(device);
+            }
+            release(all);
+            let at = out
+                .iter()
+                .position(|o| Some(&o.id) == current.as_ref())
+                .unwrap_or(0);
+            Some((out, at))
+        }
+    }
 
     /// Function `i` of a COM object's vtable, as `F`.
     ///
@@ -246,6 +413,37 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
             st.muted = read.is_some_and(|(_, m)| m);
         }
 
+        pub fn read_outputs(&mut self, st: &mut State) {
+            (st.outputs, st.output) = outputs().unwrap_or_default();
+        }
+
+        pub fn set_output(&mut self, id: &str) {
+            type SetDefault = unsafe extern "system" fn(*mut c_void, *const u16, i32) -> HRESULT;
+            let wide: Vec<u16> = id.encode_utf16().chain([0]).collect();
+            // SAFETY: the object is checked and released; `wide` is NUL terminated and
+            // outlives the calls.
+            unsafe {
+                let mut policy = null_mut();
+                if CoCreateInstance(
+                    &CLSID_POLICY,
+                    null_mut(),
+                    CLSCTX_ALL,
+                    &IID_POLICY,
+                    &mut policy,
+                ) < 0
+                    || policy.is_null()
+                {
+                    return;
+                }
+                let set: SetDefault = method(policy, SET_DEFAULT);
+                // Console, multimedia and communications.
+                for role in 0..3 {
+                    set(policy, wide.as_ptr(), role);
+                }
+                release(policy);
+            }
+        }
+
         pub fn read_rest(&mut self, st: &mut State) {
             let script = format!(
                 "$b = (Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness \
@@ -336,6 +534,8 @@ mod os {
         }
         pub fn read_volume(&mut self, _: &mut State) {}
         pub fn read_rest(&mut self, _: &mut State) {}
+        pub fn read_outputs(&mut self, _: &mut State) {}
+        pub fn set_output(&mut self, _: &str) {}
         pub fn set_volume(&mut self, _: u8) {}
         pub fn set_mute(&mut self, _: bool) {}
         pub fn set_brightness(&mut self, _: u8) {}

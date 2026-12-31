@@ -2,7 +2,7 @@
 //! Wi-Fi, Bluetooth and power, without leaving the launcher.
 
 use super::*;
-use crate::controls::{self, Cmd, State};
+use crate::controls::{self, Cmd, Output, State};
 
 const PANEL_W: f32 = 640.0;
 const PANEL_BG: Rgb = (18, 20, 28);
@@ -10,6 +10,7 @@ const PANEL_BG: Rgb = (18, 20, 28);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
     Volume,
+    Output,
     Brightness,
     Wifi,
     Bluetooth,
@@ -18,8 +19,9 @@ enum Row {
     Shutdown,
 }
 
-const ROWS: [Row; 7] = [
+const ROWS: [Row; 8] = [
     Row::Volume,
+    Row::Output,
     Row::Brightness,
     Row::Wifi,
     Row::Bluetooth,
@@ -41,6 +43,15 @@ fn slide(value: u8, up: bool, step: u8, min: u8) -> u8 {
         value.saturating_add(step).min(100)
     } else {
         value.saturating_sub(step).max(min)
+    }
+}
+
+/// Next or previous position in a list of `len`, going around.
+fn cycle(i: usize, len: usize, forward: bool) -> usize {
+    match (len, forward) {
+        (0, _) => 0,
+        (_, true) => (i + 1) % len,
+        (_, false) => (i + len - 1) % len,
     }
 }
 
@@ -86,6 +97,11 @@ impl App {
             brightness: Some(40),
             wifi: Some(true),
             bt: Some(false),
+            outputs: vec![Output {
+                id: String::new(),
+                name: "Speakers (Realtek High Definition Audio)".into(),
+            }],
+            output: 0,
         };
     }
 
@@ -117,6 +133,7 @@ impl App {
                 let row = ROWS[p.sel];
                 let up = d == Dir::Right;
                 match row {
+                    Row::Output => self.switch_output(up),
                     Row::Volume => {
                         if let Some(v) = self.controls.volume {
                             self.set_level(row, slide(v, up, 5, 0));
@@ -135,6 +152,26 @@ impl App {
         }
         p.armed = false;
         self.dirty = true;
+    }
+
+    fn switch_output(&mut self, forward: bool) {
+        let n = self.controls.outputs.len();
+        if n > 1 {
+            self.controls.output = cycle(self.controls.output, n, forward);
+            self.send_control(Cmd::Output(self.controls.output));
+            self.dirty = true;
+        }
+    }
+
+    /// `text` shortened with an ellipsis until it fits in `max` pixels.
+    fn fit(&mut self, text: &str, px: f32, max: f32) -> String {
+        let mut out = text.to_string();
+        let mut chars = text.chars().count();
+        while chars > 1 && self.text_size(&out, px, false).0 > max {
+            chars -= 1;
+            out = text.chars().take(chars).collect::<String>() + "…";
+        }
+        out
     }
 
     fn set_level(&mut self, row: Row, v: u8) {
@@ -165,6 +202,7 @@ impl App {
                 }
             }
             Row::Brightness => {}
+            Row::Output => self.switch_output(true),
             Row::Wifi => {
                 if let Some(on) = self.controls.wifi {
                     self.controls.wifi = Some(!on);
@@ -231,7 +269,7 @@ impl App {
         let sc = l.sc;
         let s = self.s;
         let acc = self.settings.accent;
-        let st = self.controls;
+        let st = self.controls.clone();
         let t = clamp01(opened.elapsed().as_secs_f32() / 0.18);
         if t < 1.0 {
             self.animating = true;
@@ -280,6 +318,7 @@ impl App {
             }
             let (label, level) = match row {
                 Row::Volume => (s.volume, st.volume),
+                Row::Output => (s.audio_output, None),
                 Row::Brightness => (s.brightness, st.brightness),
                 Row::Wifi => ("Wi-Fi", None),
                 Row::Bluetooth => ("Bluetooth", None),
@@ -293,6 +332,12 @@ impl App {
             let ty = y + (rh - th) / 2.0;
             self.draw_text(label, 30.0 * sc, on, None, rx + 24.0 * sc, ty, WHITE, 1.0);
             let value = match row {
+                Row::Output => {
+                    let name = st.outputs.get(st.output).map_or("…", |o| o.name.as_str());
+                    // Whatever the label leaves free.
+                    let free = rw - self.text_size(label, 30.0 * sc, true).0 - 80.0 * sc;
+                    Some(self.fit(name, 26.0 * sc, free))
+                }
                 Row::Volume if st.muted => Some(s.muted.to_string()),
                 Row::Volume | Row::Brightness => {
                     Some(level.map_or("…".into(), |v| format!("{v}%")))
@@ -354,5 +399,12 @@ mod tests {
         assert_eq!(slide(98, true, 5, 0), 100);
         assert_eq!(slide(3, false, 5, 0), 0);
         assert_eq!(slide(15, false, 10, 10), 10);
+    }
+
+    #[test]
+    fn outputs_go_around() {
+        assert_eq!(cycle(2, 3, true), 0);
+        assert_eq!(cycle(0, 3, false), 2);
+        assert_eq!(cycle(0, 0, true), 0);
     }
 }
