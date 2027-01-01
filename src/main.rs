@@ -571,6 +571,10 @@ fn main() {
     sdl2::hint::set("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2"); // native resolution
     sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0"); // ignore the controller while in game
     sdl2::hint::set("SDL_RENDER_SCALE_QUALITY", "1"); // smooth scaling (blurred background)
+    if cfg!(windows) {
+        // SDL's default, Direct3D 9, loses its device to exclusive full screen games.
+        sdl2::hint::set("SDL_RENDER_DRIVER", "direct3d11");
+    }
 
     sdl2::hint::set("SDL_FORCE_RAISEWINDOW", "1"); // lets `raise` work on Windows
     sdl2::hint::set("SDL_TOUCH_MOUSE_EVENTS", "0"); // touches are handled as such, to scroll
