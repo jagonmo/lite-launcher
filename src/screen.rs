@@ -1,5 +1,34 @@
 //! The windows of other programs and a picture of the screen (Windows).
 
+/// Programs that show windows while a game starts but are not the game.
+#[cfg_attr(not(windows), allow(dead_code))]
+const NOT_GAMES: [&str; 17] = [
+    "applicationframehost.exe",
+    "consent.exe",
+    "eadesktop.exe",
+    "ealauncher.exe",
+    "epicgameslauncher.exe",
+    "epicwebhelper.exe",
+    "explorer.exe",
+    "galaxyclient.exe",
+    "searchhost.exe",
+    "shellexperiencehost.exe",
+    "startmenuexperiencehost.exe",
+    "steam.exe",
+    "steamwebhelper.exe",
+    "ubisoftconnect.exe",
+    "upc.exe",
+    "uplaywebcore.exe",
+    "xboxpcapp.exe",
+];
+
+/// Whether the program at `path` can be the game (an unreadable path counts as one).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn may_be_game(path: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    !NOT_GAMES.iter().any(|n| name.eq_ignore_ascii_case(n))
+}
+
 #[cfg(not(windows))]
 mod os {
     use image::RgbaImage;
@@ -11,6 +40,9 @@ mod os {
         false
     }
     pub fn switch_to(_: usize) {}
+    pub fn front_game() -> Option<bool> {
+        None
+    }
     pub fn capture() -> Option<RgbaImage> {
         None
     }
@@ -21,15 +53,20 @@ mod os {
     use image::RgbaImage;
     use std::ffi::c_void;
     use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::{CloseHandle, RECT};
     use windows_sys::Win32::Graphics::Gdi::{
         CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
         ReleaseDC, SelectObject, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER,
         BI_RGB, DIB_RGB_COLORS, HALFTONE, SRCCOPY,
     };
-    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetSystemMetrics, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-        SetForegroundWindow, ShowWindowAsync, SM_CXSCREEN, SM_CYSCREEN, SW_RESTORE,
+        GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        IsWindow, IsWindowVisible, SetForegroundWindow, ShowWindowAsync, SM_CXSCREEN, SM_CYSCREEN,
+        SW_RESTORE,
     };
 
     pub fn is_ours(window: usize) -> bool {
@@ -44,6 +81,57 @@ mod os {
         let window = window as *mut c_void;
         // SAFETY: both only look the handle up.
         !window.is_null() && unsafe { IsWindow(window) != 0 && IsWindowVisible(window) != 0 }
+    }
+
+    /// The window in front, if it may be a game: `true` when it covers the whole screen.
+    pub fn front_game() -> Option<bool> {
+        // SAFETY: only returns a handle.
+        let window = unsafe { GetForegroundWindow() };
+        if !alive(window as usize) || is_ours(window as usize) {
+            return None;
+        }
+        let mut process = 0;
+        // SAFETY: a stale handle leaves `process` at zero.
+        unsafe { GetWindowThreadProcessId(window, &mut process) };
+        if !super::may_be_game(&program(process)) {
+            return None;
+        }
+        let mut r = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: `r` is a valid rectangle to fill; the metrics are plain numbers.
+        unsafe {
+            if GetWindowRect(window, &mut r) == 0 {
+                return None;
+            }
+            Some(
+                r.left <= 0
+                    && r.top <= 0
+                    && r.right >= GetSystemMetrics(SM_CXSCREEN)
+                    && r.bottom >= GetSystemMetrics(SM_CYSCREEN),
+            )
+        }
+    }
+
+    /// The program file of a process; empty if it cannot be read.
+    fn program(process: u32) -> String {
+        let mut name = [0u16; 1024];
+        let mut len = name.len() as u32;
+        // SAFETY: the buffer holds `len` characters, and the handle is closed once.
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+            if handle.is_null() {
+                return String::new();
+            }
+            if QueryFullProcessImageNameW(handle, 0, name.as_mut_ptr(), &mut len) == 0 {
+                len = 0;
+            }
+            CloseHandle(handle);
+        }
+        String::from_utf16_lossy(&name[..len as usize])
     }
 
     /// Gives the screen to another program's window; we must be the one in front.
@@ -115,4 +203,19 @@ mod os {
     }
 }
 
-pub use os::{alive, capture, is_ours, switch_to};
+pub use os::{alive, capture, front_game, is_ours, switch_to};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn store_windows_are_not_games() {
+        assert!(!may_be_game(
+            r"C:\Program Files (x86)\Steam\steamwebhelper.exe"
+        ));
+        assert!(!may_be_game(r"C:\Windows\Explorer.EXE"));
+        assert!(may_be_game(r"D:\Games\Blasphemous\Blasphemous.exe"));
+        assert!(may_be_game(""));
+    }
+}

@@ -807,12 +807,15 @@ impl App {
 
     /// When the next frame of the animated wallpaper is due (so the loop wakes up on time).
     pub fn next_wake(&self) -> Option<Instant> {
-        // Unfocused: only the pending memory release matters.
+        // Unfocused: only the pending memory release and a game still starting matter.
         if !self.focused {
             return self
                 .unfocused_at
                 .filter(|_| !self.released)
-                .map(|t| t + RELEASE_DELAY);
+                .map(|t| t + RELEASE_DELAY)
+                .into_iter()
+                .chain(self.splash_wake())
+                .min();
         }
         let wall = self
             .wall
