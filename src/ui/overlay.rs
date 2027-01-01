@@ -99,6 +99,7 @@ impl App {
                     self.show_launcher();
                     self.canvas.window_mut().restore();
                     os::to_front();
+                    self.fit_screen();
                 }
             }
             self.dirty = true;

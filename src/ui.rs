@@ -514,6 +514,8 @@ pub struct App {
     pub screen: Screen,
     stores: Vec<Store>,
     store_run: Vec<bool>,
+    /// Window and screen size of the last attempt to fit the window.
+    fitted: Option<((u32, u32), (u32, u32))>,
     /// LiteGame started Steam to launch a game (so it may close it afterwards).
     steam_launched: bool,
     /// The user opened Steam from the store icon: never close it automatically.
@@ -658,6 +660,7 @@ impl App {
             screen: Screen::Home,
             stores: Vec::new(),
             store_run: Vec::new(),
+            fitted: None,
             steam_launched: false,
             steam_user: false,
             steam_close_ch: std::sync::mpsc::channel(),
@@ -1646,6 +1649,34 @@ impl App {
     /// Windows may take the focus away for a moment, which would freeze it halfway.
     pub fn booting(&self) -> bool {
         !self.boot_done
+    }
+
+    /// A game that changed the resolution can leave the full-screen window at its size,
+    /// drawn in a corner of the screen. Fits it to the screen again.
+    pub fn fit_screen(&mut self) {
+        let window = self.canvas.window_mut();
+        if window.fullscreen_state() != sdl2::video::FullscreenType::Desktop {
+            return;
+        }
+        let Ok(screen) = window
+            .display_index()
+            .and_then(|i| window.subsystem().display_bounds(i))
+        else {
+            return;
+        };
+        let sizes = (window.size(), screen.size());
+        // Each mismatch is tried once, so a system that refuses cannot make this loop.
+        if sizes.0 == sizes.1 || self.fitted == Some(sizes) {
+            return;
+        }
+        self.fitted = Some(sizes);
+        let _ = window.set_fullscreen(sdl2::video::FullscreenType::Off);
+        let _ = window.set_fullscreen(sdl2::video::FullscreenType::Desktop);
+        crate::buttons::note(&format!(
+            "window {}x{} on a {}x{} screen: fitted",
+            sizes.0 .0, sizes.0 .1, sizes.1 .0, sizes.1 .1
+        ));
+        self.dirty = true;
     }
 
     /// The window lost focus: memory is released if it stays unfocused for `RELEASE_DELAY`.
