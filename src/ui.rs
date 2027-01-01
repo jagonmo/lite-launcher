@@ -23,13 +23,14 @@ use image::RgbaImage;
 use sdl2::pixels::PixelFormatEnum;
 use sdl2::rect::Rect;
 use sdl2::render::{BlendMode, Canvas, Texture, TextureCreator};
-use sdl2::video::{FullscreenType, Window, WindowContext, WindowPos};
+use sdl2::video::{Window, WindowContext};
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::PI;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub use overlay::{window_rect as overlay_rect, FLAG as OVERLAY_FLAG};
 mod bt_view;
 mod effects;
 mod file_browser;
@@ -458,10 +459,11 @@ pub struct App {
     sound_played: bool,
     splash: Option<splash::Splash>,
     overlay: Option<overlay::Overlay>,
+    /// The panel shown over a game, while there is one.
+    child: Option<overlay::Child>,
     /// The game launched last, while it may still be open, and whether its card is shown.
     running: Option<running::Running>,
     resume_open: bool,
-    overlay_attempt: Option<overlay::Attempt>,
     button_ch: (
         Sender<crate::buttons::Press>,
         Receiver<crate::buttons::Press>,
@@ -612,9 +614,9 @@ impl App {
             sound_played: false,
             splash: None,
             overlay: None,
+            child: None,
             running: None,
             resume_open: false,
-            overlay_attempt: None,
             button_ch: std::sync::mpsc::channel(),
             display_changed: None,
             boot_done: false,
@@ -1665,8 +1667,7 @@ impl App {
     pub fn focus_regained(&mut self) {
         self.focused = true;
         self.unfocused_at = None;
-        // The game is still running behind the overlay.
-        if self.overlay.is_some() {
+        if self.overlay_open() {
             self.dirty = true;
             return;
         }

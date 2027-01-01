@@ -374,6 +374,9 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
 
     loop {
         app.poll_background();
+        if app.overlay_done() {
+            return;
+        }
         if (app.focused || app.booting()) && (app.dirty || app.animating) {
             if trace {
                 eprintln!(
@@ -563,6 +566,15 @@ fn main() {
     sdl2::hint::set("SDL_FORCE_RAISEWINDOW", "1"); // lets `raise` work on Windows
     sdl2::hint::set("SDL_TOUCH_MOUSE_EVENTS", "0"); // touches are handled as such, to scroll
 
+    // --overlay: this process is only the panel over a game.
+    let panel_only = has(ui::OVERLAY_FLAG);
+    if panel_only {
+        // The game keeps the focus: read the controller anyway and never take it.
+        sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
+        sdl2::hint::set("SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN", "1");
+        sdl2::hint::set("SDL_FORCE_RAISEWINDOW", "0");
+    }
+
     let sdl = sdl2::init().unwrap_or_else(|e| fail(&e));
     let video = sdl.video().unwrap_or_else(|e| fail(&e));
     let gcs = sdl.game_controller().unwrap_or_else(|e| fail(&e));
@@ -598,12 +610,21 @@ fn main() {
         }
         w
     };
-    let canvas = match make_window(!windowed)
-        .into_canvas()
-        .accelerated()
-        .present_vsync()
-        .build()
-    {
+    // Where the panel goes on the screen, and its scale.
+    let rect = panel_only.then(|| {
+        let screen = video.display_bounds(0).unwrap_or_else(|e| fail(&e));
+        let (x, y, w, h, sc) = ui::overlay_rect(screen.width(), screen.height());
+        (screen.x() + x, screen.y() + y, w, h, sc)
+    });
+    let window = match rect {
+        Some((x, y, w, h, _)) => {
+            let mut wb = video.window("LiteGame panel", w, h);
+            wb.allow_highdpi().position(x, y).borderless().hidden();
+            wb.build().unwrap_or_else(|e| fail(&e.to_string()))
+        }
+        None => make_window(!windowed),
+    };
+    let canvas = match window.into_canvas().accelerated().present_vsync().build() {
         Ok(c) => c,
         // No acceleration (virtual machines, odd drivers): retry in software.
         Err(_) => make_window(false)
@@ -632,6 +653,16 @@ fn main() {
     let mut app = App::new(canvas, fonts, s, settings, loader, net_rx, audio);
     let wake: std::sync::Arc<dyn Fn() + Send + Sync> =
         std::sync::Arc::new(waker(events.event_sender()));
+    if let Some((.., sc)) = rect {
+        app.set_stores(Vec::new(), Some(wake));
+        app.start_overlay(sc);
+        app.render();
+        app.canvas.window_mut().show();
+        app.float_overlay();
+        app.dirty = true;
+        run(&mut app, &mut pump, &gcs, &sdl.mouse());
+        return;
+    }
     app.set_stores(stores::detect(), Some(wake));
     app.load_wallpaper();
     if has("--demo") {

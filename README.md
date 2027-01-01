@@ -79,10 +79,13 @@ is running, may switch it back.
 The panel has three pages (General, Games, System): LB/RB or Page Up/Down change them.
 
 On ASUS handhelds (Windows, full screen) the Command Center button opens the panel, also over a
-running game, and the Armoury Crate button brings LiteGame to the front. The game keeps the focus; one in exclusive
-full screen is minimized while the panel is open, and a game may keep reading the controller while the panel
-is open. Armoury Crate, if installed, reacts to the same buttons. Codes of the buttons pressed
-are kept in `buttons.log` next to `games.json`.
+running game, and the Armoury Crate button brings LiteGame to the front. Over another program the
+panel is a separate window (`LiteGame --overlay`) that stays on top without taking the focus or
+touching what is behind it; the same button closes it, and so do 15 seconds without input. The game
+may keep reading the controller meanwhile. A game in true exclusive full screen hides it, as no
+ordinary window can be drawn over one: use borderless or windowed mode there. Armoury Crate, if
+installed, reacts to the same buttons. Codes of the buttons pressed are kept in `buttons.log` next
+to `games.json`.
 
 Without the desktop, LiteGame handles the volume buttons itself.
 
