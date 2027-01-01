@@ -9,6 +9,8 @@ mod artfetch;
 mod asus;
 mod bt;
 mod buttons;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod clean;
 mod controls;
 mod gfx;
 mod i18n;

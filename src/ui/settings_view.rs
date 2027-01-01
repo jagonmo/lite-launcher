@@ -35,6 +35,7 @@ pub(super) enum Item {
     Stores,
     CloseSteam,
     ConsoleStart,
+    AutoClean,
     WallPick,
     WallSync,
     WallFolder,
@@ -59,6 +60,7 @@ pub(super) fn items(sec: usize) -> Vec<Item> {
             if cfg!(windows) {
                 v.push(Item::CloseSteam);
                 v.push(Item::ConsoleStart);
+                v.push(Item::AutoClean);
             }
             v
         }
@@ -154,6 +156,7 @@ impl App {
             Item::Stores => self.settings.show_stores = dir > 0,
             Item::CloseSteam => self.settings.close_steam = dir > 0,
             Item::ConsoleStart => self.settings.console_on_start = dir > 0,
+            Item::AutoClean => self.settings.auto_clean = dir > 0,
             Item::WallPick => {
                 self.cycle_wallpaper(dir);
                 return true;
@@ -211,6 +214,7 @@ impl App {
             Item::Stores => self.settings.show_stores = !self.settings.show_stores,
             Item::CloseSteam => self.settings.close_steam = !self.settings.close_steam,
             Item::ConsoleStart => self.settings.console_on_start = !self.settings.console_on_start,
+            Item::AutoClean => self.settings.auto_clean = !self.settings.auto_clean,
             Item::WallPick => return self.cycle_wallpaper(1),
             Item::WallSync => {
                 self.set_sync(!self.settings.accent_sync);
@@ -444,7 +448,8 @@ impl App {
                 | Item::DevMode
                 | Item::Stores
                 | Item::CloseSteam
-                | Item::ConsoleStart => {
+                | Item::ConsoleStart
+                | Item::AutoClean => {
                     let (label, on) = match it {
                         Item::BootAnim => (s.boot_anim, self.settings.boot_animation),
                         Item::BootSound => (s.boot_sound, self.settings.boot_sound),
@@ -452,6 +457,7 @@ impl App {
                         Item::DevMode => (s.dev_mode, self.settings.dev_mode),
                         Item::CloseSteam => (s.close_steam, self.settings.close_steam),
                         Item::ConsoleStart => (s.console_on_start, self.settings.console_on_start),
+                        Item::AutoClean => (s.auto_clean, self.settings.auto_clean),
                         _ => (s.stores, self.settings.show_stores),
                     };
                     let (_, th) = self.text_size(label, 28.0 * sc, false);
@@ -810,7 +816,7 @@ mod tests {
 
     #[test]
     fn sections() {
-        assert_eq!(items(0).len(), if cfg!(windows) { 10 } else { 8 });
+        assert_eq!(items(0).len(), if cfg!(windows) { 11 } else { 8 });
         assert_eq!(items(1).len(), 3);
         assert_eq!(items(2).len(), 1);
         assert_eq!(items(3).len(), 3);

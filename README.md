@@ -92,6 +92,12 @@ Without the desktop, LiteGame handles the volume buttons itself, and shows the l
 the bottom of the screen, also over a game. In console mode, what it closed is
 closed again after each game, in case it came back.
 
+With **Close programs games do not need** (Settings, on by default) console mode also closes, at start
+and after each game, every program of your session that is not part of Windows, a driver, a store,
+an anti-cheat, a game added by hand or LiteGame. That includes things like OneDrive, VPN or
+monitoring tools: to save one, put its file name (for example `RTSS.exe`) in `keep.txt` next to
+`games.json`. What was closed is listed in `buttons.log`. Services are not touched.
+
 LiteGame starts in console mode when full screen: it closes the Windows desktop, Game Bar, the
 touch keyboard, ASUS Command Center and AMD's Radeon Software. Turn it off in Settings.
 `scripts/trim-services.ps1` (run once, as administrator; `-Undo` reverts it) also disables
@@ -211,6 +217,7 @@ also edit by hand:
   "accent_sync": true,
   "close_steam": true,
   "console_mode": true,
+  "auto_clean": true,
   "game_resolution": null,
   "game_refresh": null,
   "performance": null,
