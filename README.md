@@ -83,7 +83,8 @@ running game, and the Armoury Crate button brings LiteGame to the front. Over an
 panel is a separate window (`LiteGame --overlay`) that stays on top without taking the focus or
 touching what is behind it; the same button closes it, and so do 15 seconds without input. The game
 may keep reading the controller meanwhile. A game in true exclusive full screen hides it, as no
-ordinary window can be drawn over one: use borderless or windowed mode there. Armoury Crate, if
+ordinary window can be drawn over one: the button then minimizes the game and opens the panel on
+the launcher, and the ROG button goes back to the game. Use borderless mode to keep the panel over it. Armoury Crate, if
 installed, reacts to the same buttons. Button presses, what the panel window did and whether a game was seen
 are kept in `buttons.log` next to `games.json`. With **Developer mode** on, the panel has a Debug
 page that shows the latest lines and can clear them, so one photo is enough to report a problem.
@@ -107,7 +108,8 @@ services a handheld used only for games does not need, printing and file sharing
 apply while a game runs and the screen goes back to normal in the launcher, so it stays sharp.
 "Native" leaves the screen as it is. The ASUS ROG button goes back to the launcher with the
 game still open: a card shows the last picture of it, with **Resume** or **Hide**. Power chooses between sleep,
-restart and shut down. **Switch to desktop** brings Explorer back, leaves Windows' Xbox mode if it is on (as Win+F11
+restart and shut down. On Windows, LiteGame starts afresh (without the boot animation) once a game
+closes. **Switch to desktop** brings Explorer back, leaves Windows' Xbox mode if it is on (as Win+F11
 does) and minimizes the launcher; the same row then offers
 to go back to console mode (press twice), which closes Explorer and Game Bar. With **Start in
 console mode** (Settings → Appearance, Windows, off by default) that happens on every full-screen

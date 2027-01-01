@@ -40,6 +40,7 @@ mod keyboard;
 mod overlay;
 mod panel;
 mod running;
+pub use running::{AFTER_GAME_FLAG, CLOSE_DESKTOP_FLAG, CLOSE_STEAM_FLAG};
 mod settings_view;
 mod splash;
 mod touch;
@@ -499,6 +500,10 @@ pub struct App {
     tidy_at: Option<Instant>,
     /// The startup animation reached its end.
     boot_done: bool,
+    /// Started again after a game: no boot animation.
+    quick_start: bool,
+    /// Leave the main loop: a fresh copy has taken over.
+    pub quit: bool,
     audio: Option<sdl2::AudioSubsystem>,
     playing: Option<sdl2::audio::AudioQueue<i16>>,
     /// The device for the navigation ticks, open only while they are in use.
@@ -662,6 +667,8 @@ impl App {
             display_changed: None,
             tidy_at: None,
             boot_done: false,
+            quick_start: false,
+            quit: false,
             audio,
             playing: None,
             sfx: None,
@@ -2339,28 +2346,17 @@ impl App {
         let t = self
             .time_override
             .unwrap_or_else(|| self.boot_start.elapsed().as_secs_f32());
-        let t = if self.settings.boot_animation {
-            boot_clock(t)
-        } else {
-            t
-        };
+        let boot = self.settings.boot_animation && !self.quick_start;
+        let t = if boot { boot_clock(t) } else { t };
         // Without the boot animation the UI comes in right away (with its staggered entrance).
-        let ui_t = if self.settings.boot_animation {
-            t
-        } else {
-            t + T_UI - 0.05
-        };
+        let ui_t = if boot { t } else { t + T_UI - 0.05 };
         if ui_t < T_DONE {
             self.animating = true;
             self.anim_reason = "boot";
         } else {
             self.boot_done = true;
         }
-        if self.settings.boot_animation
-            && self.settings.boot_sound
-            && !self.sound_played
-            && t >= T_LAND
-        {
+        if boot && self.settings.boot_sound && !self.sound_played && t >= T_LAND {
             self.sound_played = true;
             if let (Some(audio), Some(wav)) = (&self.audio, sound::parse_wav(sound::HEARTBEAT)) {
                 self.playing = sound::play(audio, &wav);
@@ -2512,7 +2508,7 @@ impl App {
         self.draw_footer(&l, ui_t);
 
         // 5) Boot feather on top of everything.
-        if self.settings.boot_animation && t < T_UI + 0.2 {
+        if self.settings.boot_animation && !self.quick_start && t < T_UI + 0.2 {
             self.draw_boot(&l, t);
         }
         self.draw_resume(&l);
