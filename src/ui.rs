@@ -1777,6 +1777,11 @@ impl App {
         }
         while let Ok(run) = self.store_ch.1.try_recv() {
             if run.len() == self.store_run.len() && run != self.store_run {
+                // The last store was closed: the desktop may have been started for it.
+                let closed = self.store_run.contains(&true) && !run.contains(&true);
+                if closed {
+                    self.send_control(crate::controls::Cmd::Tidy);
+                }
                 self.store_run = run;
                 self.dirty = true;
             }
