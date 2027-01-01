@@ -21,6 +21,8 @@ pub(super) struct Splash {
     next_check: Instant,
     full: u32,
     other: u32,
+    /// The screen mode for games has been applied.
+    display_set: bool,
 }
 
 /// Counts what is in front (see `screen::front_game`); `true` once the game is there.
@@ -46,11 +48,9 @@ impl App {
             next_check: Instant::now() + CHECK,
             full: 0,
             other: 0,
+            display_set: false,
         });
         self.track_game(game);
-        if self.apply_game_display() {
-            self.display_changed = Some(Instant::now());
-        }
         self.dirty = true;
     }
 
@@ -87,6 +87,16 @@ impl App {
             return;
         }
         sp.next_check = now + CHECK;
+        // The screen blanks while its mode changes: wait until the cartridge is in.
+        if !sp.display_set && sp.since.elapsed().as_secs_f32() >= INSERT {
+            sp.display_set = true;
+            if self.apply_game_display() {
+                self.display_changed = Some(Instant::now());
+            }
+        }
+        let Some(sp) = self.splash.as_mut() else {
+            return;
+        };
         if game_is_up(crate::screen::front_game(), &mut sp.full, &mut sp.other) {
             crate::buttons::note(&format!("game seen: {}", crate::screen::front_name()));
             self.close_splash();
@@ -111,6 +121,7 @@ impl App {
                 next_check: Instant::now() + CHECK,
                 full: 0,
                 other: 0,
+                display_set: true,
             });
         }
     }

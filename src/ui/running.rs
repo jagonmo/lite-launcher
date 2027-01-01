@@ -7,6 +7,8 @@ use crate::screen;
 /// How long, and how often, the launcher redraws after coming back from a game.
 const REDRAW_FOR: Duration = Duration::from_secs(3);
 const REDRAW_EVERY: Duration = Duration::from_millis(100);
+/// How often a black screen is looked for while a game is open.
+const RESCUE_EVERY: Duration = Duration::from_secs(2);
 
 /// How often the game's window is checked while the launcher is in front.
 const CHECK: Duration = Duration::from_secs(2);
@@ -102,6 +104,36 @@ impl App {
 
     pub(super) fn redraw_wake(&self) -> Option<Instant> {
         self.redraw_until.map(|_| Instant::now() + REDRAW_EVERY)
+    }
+
+    pub(super) fn rescue_wake(&self) -> Option<Instant> {
+        self.running.as_ref().map(|_| self.rescue_at)
+    }
+
+    /// Without the desktop, a game that closes or minimizes can leave nothing at all on
+    /// screen, with no word to the launcher. Looks for that and comes back.
+    pub(super) fn rescue_black_screen(&mut self) {
+        if self.focused || self.running.is_none() || self.splash.is_some() || self.booting() {
+            self.rescue_seen = false;
+            return;
+        }
+        if self.rescue_at > Instant::now() {
+            return;
+        }
+        self.rescue_at = Instant::now() + RESCUE_EVERY;
+        // Twice in a row: a game changing screen modes shows nothing for a moment.
+        let black = screen::nothing_in_front();
+        if !std::mem::replace(&mut self.rescue_seen, black) || !black {
+            return;
+        }
+        self.rescue_seen = false;
+        crate::buttons::note("nothing on screen: back to the launcher");
+        self.show_launcher();
+        self.canvas.window_mut().restore();
+        super::overlay::os::to_front();
+        self.focus_regained();
+        self.fit_screen();
+        self.keep_drawing();
     }
 
     pub(super) fn resume_game(&mut self) {

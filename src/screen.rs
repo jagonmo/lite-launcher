@@ -41,6 +41,9 @@ mod os {
     }
     pub fn switch_to(_: usize) {}
     pub fn minimize(_: usize) {}
+    pub fn nothing_in_front() -> bool {
+        false
+    }
     pub fn front_game() -> Option<bool> {
         None
     }
@@ -73,11 +76,11 @@ mod os {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         ArrangeIconicWindows, FindWindowExW, GetClassNameW, GetDesktopWindow, GetForegroundWindow,
-        GetSystemMetrics, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-        IsWindow, IsWindowVisible, SetForegroundWindow, SetWindowPlacement, ShowWindowAsync,
-        SystemParametersInfoW, ARW_HIDE, MINIMIZEDMETRICS, SM_CXSCREEN, SM_CYSCREEN,
-        SPI_SETMINIMIZEDMETRICS, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT,
-        WPF_ASYNCWINDOWPLACEMENT, WPF_SETMINPOSITION,
+        GetShellWindow, GetSystemMetrics, GetWindowPlacement, GetWindowRect,
+        GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow,
+        SetWindowPlacement, ShowWindowAsync, SystemParametersInfoW, ARW_HIDE, MINIMIZEDMETRICS,
+        SM_CXSCREEN, SM_CYSCREEN, SPI_SETMINIMIZEDMETRICS, SW_MINIMIZE, SW_RESTORE,
+        SW_SHOWMINNOACTIVE, WINDOWPLACEMENT, WPF_ASYNCWINDOWPLACEMENT, WPF_SETMINPOSITION,
     };
 
     pub fn is_ours(window: usize) -> bool {
@@ -92,6 +95,18 @@ mod os {
         let window = window as *mut c_void;
         // SAFETY: both only look the handle up.
         !window.is_null() && unsafe { IsWindow(window) != 0 && IsWindowVisible(window) != 0 }
+    }
+
+    /// Whether, with no desktop running, no window is in front to be seen.
+    pub fn nothing_in_front() -> bool {
+        // SAFETY: these only return handles; stale ones make the checks fail.
+        unsafe {
+            if !GetShellWindow().is_null() {
+                return false;
+            }
+            let window = GetForegroundWindow();
+            !alive(window as usize) || IsIconic(window) != 0
+        }
     }
 
     /// The window in front, if it may be a game: `true` when it covers the whole screen.
@@ -322,7 +337,8 @@ mod os {
 }
 
 pub use os::{
-    alive, capture, front_game, front_name, hide_minimized, is_ours, minimize, switch_to, tuck_away,
+    alive, capture, front_game, front_name, hide_minimized, is_ours, minimize, nothing_in_front,
+    switch_to, tuck_away,
 };
 
 #[cfg(test)]
