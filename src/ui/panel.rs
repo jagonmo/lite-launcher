@@ -836,7 +836,6 @@ impl App {
         self.draw_text(&line, 22.0 * sc, false, None, x, y + 72.0 * sc, SOFT, 1.0);
         let result = match self.overlay_attempt {
             None => "—",
-            Some(a) if !a.in_front => s.behind_game,
             Some(a) if a.minimized => s.over_exclusive,
             Some(_) => s.in_front,
         };
