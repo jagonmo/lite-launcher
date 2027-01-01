@@ -9,7 +9,7 @@ const VISIBLE: usize = 10;
 #[derive(Default)]
 pub(super) struct BtPage {
     list: Vec<Device>,
-    sel: usize,
+    pub(super) sel: usize,
     scanning: bool,
     unavailable: bool,
     /// Pairing or forgetting is in progress.

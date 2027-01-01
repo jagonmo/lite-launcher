@@ -39,6 +39,8 @@ pub struct Settings {
     pub boot_animation: bool,
     /// Feather "heartbeat" sound.
     pub boot_sound: bool,
+    /// A soft tick when moving around and changing values.
+    pub nav_sounds: bool,
     /// 24-hour clock (otherwise 12-hour).
     pub clock_24h: bool,
     /// UI language.
@@ -68,6 +70,7 @@ impl Default for Settings {
             accent: (90, 170, 255),
             boot_animation: true,
             boot_sound: true,
+            nav_sounds: true,
             clock_24h: true,
             language: LangPref::Auto,
             show_stores: true,
@@ -88,6 +91,7 @@ fn to_json(s: &Settings) -> Value {
         "accent": format!("#{:02X}{:02X}{:02X}", s.accent.0, s.accent.1, s.accent.2),
         "boot_animation": s.boot_animation,
         "boot_sound": s.boot_sound,
+        "nav_sounds": s.nav_sounds,
         "clock_24h": s.clock_24h,
         "language": s.language.code(),
         "show_stores": s.show_stores,
@@ -116,6 +120,7 @@ pub fn parse(text: &str) -> Settings {
             .unwrap_or(d.accent),
         boot_animation: b("boot_animation", d.boot_animation),
         boot_sound: b("boot_sound", d.boot_sound),
+        nav_sounds: b("nav_sounds", d.nav_sounds),
         clock_24h: b("clock_24h", d.clock_24h),
         language: v
             .get("language")

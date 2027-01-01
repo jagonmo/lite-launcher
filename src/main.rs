@@ -202,6 +202,7 @@ fn handle(
         // Dropping an .exe / shortcut on the window adds it to games.json.
         Event::DropFile { filename, .. } => add_custom(app, &filename),
         Event::User { .. } => app.poll_background(),
+        Event::RenderTargetsReset { .. } | Event::RenderDeviceReset { .. } => app.graphics_reset(),
         _ if !app.focused => {}
         Event::ControllerButtonDown { button, which, .. } => {
             used(app, mouse, pad_kind(pads, which), false);

@@ -29,6 +29,7 @@ pub(super) enum Item {
     Hue,
     BootAnim,
     BootSound,
+    NavSounds,
     Clock,
     Stores,
     CloseSteam,
@@ -48,6 +49,7 @@ pub(super) fn items(sec: usize) -> Vec<Item> {
                 Item::Hue,
                 Item::BootAnim,
                 Item::BootSound,
+                Item::NavSounds,
                 Item::Clock,
                 Item::Stores,
             ];
@@ -144,6 +146,7 @@ impl App {
             }
             Item::BootAnim => self.settings.boot_animation = dir > 0,
             Item::BootSound => self.settings.boot_sound = dir > 0,
+            Item::NavSounds => self.settings.nav_sounds = dir > 0,
             Item::Clock => self.settings.clock_24h = dir < 0,
             Item::Stores => self.settings.show_stores = dir > 0,
             Item::CloseSteam => self.settings.close_steam = dir > 0,
@@ -199,6 +202,7 @@ impl App {
             }
             Item::BootAnim => self.settings.boot_animation = !self.settings.boot_animation,
             Item::BootSound => self.settings.boot_sound = !self.settings.boot_sound,
+            Item::NavSounds => self.settings.nav_sounds = !self.settings.nav_sounds,
             Item::Clock => self.settings.clock_24h = !self.settings.clock_24h,
             Item::Stores => self.settings.show_stores = !self.settings.show_stores,
             Item::CloseSteam => self.settings.close_steam = !self.settings.close_steam,
@@ -432,12 +436,14 @@ impl App {
                 Item::Hue => self.draw_hue_row(lx, y, row_w, sc, p),
                 Item::BootAnim
                 | Item::BootSound
+                | Item::NavSounds
                 | Item::Stores
                 | Item::CloseSteam
                 | Item::ConsoleStart => {
                     let (label, on) = match it {
                         Item::BootAnim => (s.boot_anim, self.settings.boot_animation),
                         Item::BootSound => (s.boot_sound, self.settings.boot_sound),
+                        Item::NavSounds => (s.nav_sounds, self.settings.nav_sounds),
                         Item::CloseSteam => (s.close_steam, self.settings.close_steam),
                         Item::ConsoleStart => (s.console_on_start, self.settings.console_on_start),
                         _ => (s.stores, self.settings.show_stores),
@@ -799,7 +805,7 @@ mod tests {
 
     #[test]
     fn sections() {
-        assert_eq!(items(0).len(), if cfg!(windows) { 8 } else { 6 });
+        assert_eq!(items(0).len(), if cfg!(windows) { 9 } else { 7 });
         assert_eq!(items(1).len(), 3);
         assert_eq!(items(2).len(), 1);
         assert_eq!(items(3).len(), 3);

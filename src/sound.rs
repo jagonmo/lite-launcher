@@ -1,5 +1,5 @@
-//! Feather "heartbeat" sound: embedded 16-bit PCM WAV, played with SDL's audio
-//! queue (no extra dependencies).
+//! Sounds, played with SDL's audio queue (no extra dependencies): the embedded
+//! "heartbeat" WAV and the short navigation ticks, which are synthesized.
 
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
 
@@ -58,6 +58,28 @@ pub fn play(audio: &sdl2::AudioSubsystem, wav: &Wav) -> Option<AudioQueue<i16>> 
     Some(q)
 }
 
+pub const TICK_RATE: i32 = 48000;
+
+/// A soft, very short tap: a sine that starts almost at once and dies away.
+pub fn tick(freq: f32, ms: u32, volume: f32) -> Wav {
+    let n = (TICK_RATE as u32 * ms / 1000) as usize;
+    let attack = TICK_RATE as f32 * 0.002;
+    let samples = (0..n)
+        .map(|i| {
+            let t = i as f32 / TICK_RATE as f32;
+            let fade = 1.0 - i as f32 / n as f32;
+            let env = (i as f32 / attack).min(1.0) * fade * fade;
+            let wave = (std::f32::consts::TAU * freq * t).sin();
+            (wave * env * volume * f32::from(i16::MAX)) as i16
+        })
+        .collect();
+    Wav {
+        rate: TICK_RATE,
+        channels: 1,
+        samples,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,6 +91,16 @@ mod tests {
         let secs = w.samples.len() as f32 / w.rate as f32;
         assert!((2.0..2.5).contains(&secs), "dura {secs}s");
         assert!(w.samples.iter().any(|s| s.unsigned_abs() > 1000)); // not silence
+    }
+
+    #[test]
+    fn ticks_are_short_soft_and_end_in_silence() {
+        let w = tick(700.0, 30, 0.2);
+        assert_eq!(w.samples.len(), 1440);
+        let peak = w.samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
+        assert!((1000..7000).contains(&peak), "peak {peak}");
+        assert_eq!(w.samples[0], 0);
+        assert!(w.samples[w.samples.len() - 1].unsigned_abs() < 20);
     }
 
     #[test]
