@@ -90,6 +90,8 @@ pub enum Cmd {
     /// Back to the screen mode of the desktop.
     NativeDisplay,
     Console(bool),
+    /// A game closed: in console mode, close again what may have come back.
+    Tidy,
     /// A volume button, pressed while there is no desktop to handle it.
     #[cfg_attr(not(windows), allow(dead_code))]
     VolumeKey(VolumeKey),
@@ -238,6 +240,7 @@ fn worker(rx: Receiver<Cmd>, own: Sender<Cmd>, send: impl Fn(State) -> bool) {
                     os.read_display(&mut st);
                     send(st.clone());
                 }
+                Cmd::Tidy => os.tidy(),
                 Cmd::VolumeKey(key) => {
                     os.read_volume(&mut st);
                     if let Some(v) = st.volume {
@@ -738,6 +741,14 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
             unsafe { ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) };
         }
 
+        /// Only without a desktop, so that choosing desktop mode is respected.
+        pub fn tidy(&mut self) {
+            // SAFETY: only returns a window handle, null when no desktop shell runs.
+            if unsafe { GetShellWindow() }.is_null() {
+                self.set_console(true);
+            }
+        }
+
         pub fn set_console(&mut self, on: bool) {
             if on {
                 let mut kill = Command::new("taskkill");
@@ -889,6 +900,7 @@ mod os {
         pub fn set_display(&mut self, _: super::Mode) {}
         pub fn reset_display(&mut self) {}
         pub fn set_console(&mut self, _: bool) {}
+        pub fn tidy(&mut self) {}
         pub fn set_output(&mut self, _: &str) {}
         pub fn set_volume(&mut self, _: u8) {}
         pub fn set_mute(&mut self, _: bool) {}

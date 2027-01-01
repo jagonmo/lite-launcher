@@ -241,7 +241,7 @@ impl App {
         }
     }
 
-    fn send_control(&mut self, cmd: Cmd) {
+    pub(super) fn send_control(&mut self, cmd: Cmd) {
         if self.control_tx.is_none() {
             let Some(wake) = self.wake.clone() else {
                 return;

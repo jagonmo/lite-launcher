@@ -1,6 +1,7 @@
 //! The game left running behind the launcher: a card with its last picture to go back to it.
 
 use super::*;
+use crate::controls::Cmd;
 use crate::screen;
 
 /// How often the game's window is checked while the launcher is in front.
@@ -106,6 +107,8 @@ impl App {
             }
         });
         if ended {
+            crate::buttons::note("game closed: tidying");
+            self.send_control(Cmd::Tidy);
             self.running = None;
             self.resume_open = false;
             self.arts.remove(SHOT);
