@@ -179,7 +179,7 @@ Game Mode (see [Using it on SteamOS](#using-it-on-steamos-steam-deck-game-mode))
 
 From the gear ⚙ next to the clock, the Menu/Start button or Esc:
 
-- **Appearance:** accent color (8 colors or a custom hue bar), boot animation, heartbeat sound, navigation sounds,
+- **Appearance:** accent color (8 colors or a custom hue bar), boot animation, startup chime, navigation sounds,
   24 h / 12 h clock, store shortcuts on or off and (Windows) closing Steam after playing.
 - **Wallpaper:** a built-in wallpaper, one from the `wallpapers` folder, or the focused game's art
   (default), and whether the accent color comes from the wallpaper.
@@ -371,7 +371,7 @@ src/
   wallpaper.rs      built-in and custom wallpapers, animated frames, accent from image
   settings.rs       settings.json
   state.rs          state.json (last played)
-  sound.rs          heartbeat sound
+  sound.rs          startup chime
   text.rs           text with fontdue (pure Rust)
   i18n.rs           UI strings and system language
   platform.rs       OS-dependent bits (Steam paths, opening URIs, fonts)

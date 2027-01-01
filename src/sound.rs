@@ -1,9 +1,9 @@
 //! Sounds, played with SDL's audio queue (no extra dependencies): the embedded
-//! "heartbeat" WAV and the short navigation ticks, which are synthesized.
+//! start-up chime and the short navigation ticks, which are synthesized.
 
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
 
-pub const HEARTBEAT: &[u8] = include_bytes!("../assets/heartbeat.wav");
+pub const CHIME: &[u8] = include_bytes!("../assets/chime.wav");
 
 pub struct Wav {
     pub rate: i32,
@@ -85,11 +85,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn embedded_heartbeat_is_valid() {
-        let w = parse_wav(HEARTBEAT).expect("valid wav");
+    fn embedded_chime_is_valid() {
+        let w = parse_wav(CHIME).expect("valid wav");
         assert_eq!((w.rate, w.channels), (32000, 1));
         let secs = w.samples.len() as f32 / w.rate as f32;
-        assert!((2.0..2.5).contains(&secs), "dura {secs}s");
+        assert!((1.3..1.7).contains(&secs), "dura {secs}s");
         assert!(w.samples.iter().any(|s| s.unsigned_abs() > 1000)); // not silence
     }
 

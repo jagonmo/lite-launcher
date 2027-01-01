@@ -37,7 +37,7 @@ pub struct Settings {
     pub accent: (u8, u8, u8),
     /// Logo animation at startup.
     pub boot_animation: bool,
-    /// "Heartbeat" sound when the logo lands.
+    /// Chime when the logo lands.
     pub boot_sound: bool,
     /// A soft tick when moving around and changing values.
     pub nav_sounds: bool,
