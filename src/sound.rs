@@ -4,7 +4,8 @@
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
 
 pub const CHIME: &[u8] = include_bytes!("../assets/chime.wav");
-/// A dry clack, for the cartridge that goes in when a game starts.
+/// A keyboard switch, for the cartridge that goes in when a game starts.
+/// Recording from kbsim: see `assets/cartridge.LICENSE.txt`.
 pub const CARTRIDGE: &[u8] = include_bytes!("../assets/cartridge.wav");
 
 pub struct Wav {
