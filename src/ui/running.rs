@@ -113,6 +113,10 @@ impl App {
             self.running = None;
             self.resume_open = false;
             self.arts.remove(SHOT);
+            // The closed game may leave nothing in front, and no focus report either.
+            super::overlay::os::to_front();
+            self.focus_regained();
+            self.fit_screen();
             self.dirty = true;
         }
     }
@@ -120,7 +124,7 @@ impl App {
     pub(super) fn running_wake(&self) -> Option<Instant> {
         self.running
             .as_ref()
-            .filter(|r| self.focused && r.window != 0)
+            .filter(|r| r.window != 0)
             .map(|_| Instant::now() + CHECK)
     }
 
