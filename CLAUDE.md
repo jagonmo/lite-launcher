@@ -79,7 +79,7 @@ src/input.rs           Detect Xbox / PlayStation / Nintendo / generic / keyboard
 src/settings.rs        settings.json   ·  src/state.rs  state.json (last played)
 src/i18n.rs            `Strings` struct with EN and ES constants
 src/platform.rs        Everything OS-specific: Steam roots, launching, config dir, fonts
-assets/                PNG icons, icon.ico, heartbeat.wav, wallpapers/ — embedded with include_bytes!
+assets/                PNG icons, icon.ico, chime.wav, wallpapers/ — embedded with include_bytes!
 ```
 
 ## Invariants — don't break these

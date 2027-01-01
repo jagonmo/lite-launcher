@@ -44,7 +44,7 @@ const SOFT: Rgb = (205, 212, 225);
 const PANEL: Rgb = (30, 34, 46);
 
 // Boot animation timestamps (seconds).
-const T_LAND: f32 = 1.0; // the logo lands: heartbeat + sound
+const T_LAND: f32 = 1.0; // the logo lands: pulse + chime
 const T_LOGO_OUT: f32 = 1.85;
 const T_UI: f32 = 2.15; // the UI starts coming in
 const T_DONE: f32 = 3.6;
@@ -1972,7 +1972,7 @@ impl App {
             && t >= T_LAND
         {
             self.sound_played = true;
-            if let (Some(audio), Some(wav)) = (&self.audio, sound::parse_wav(sound::HEARTBEAT)) {
+            if let (Some(audio), Some(wav)) = (&self.audio, sound::parse_wav(sound::CHIME)) {
                 self.playing = sound::play(audio, &wav);
             }
         }
@@ -2645,7 +2645,7 @@ impl App {
         let fy = cy - 300.0 * sc * (1.0 - fall) - 40.0 * sc * out;
         let a = clamp01(pf * 3.0) * (1.0 - out);
         let size = 310.0 * sc;
-        // Glow and ripple when it lands (the "heartbeat").
+        // Glow and ripple when it lands (the pulse).
         let glow = (PI * clamp01((t - 0.95) / 0.9)).sin() * 0.55 * (1.0 - out);
         let gs = size * 1.6;
         blit(
