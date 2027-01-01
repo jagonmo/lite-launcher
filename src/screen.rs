@@ -138,14 +138,14 @@ mod os {
             iWidth: 160,
             iHorzGap: 0,
             iVertGap: 0,
-            iArrange: ARW_HIDE as i32,
+            iArrange: ARW_HIDE,
         };
         // SAFETY: the structure has its size set; the change is not saved to the profile.
         unsafe {
             SystemParametersInfoW(
                 SPI_SETMINIMIZEDMETRICS,
                 m.cbSize,
-                std::ptr::from_mut(&mut m).cast(),
+                (&mut m as *mut MINIMIZEDMETRICS).cast(),
                 0,
             );
             ArrangeIconicWindows(GetDesktopWindow());
