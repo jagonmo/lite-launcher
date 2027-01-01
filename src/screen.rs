@@ -44,6 +44,9 @@ mod os {
     pub fn nothing_in_front() -> bool {
         false
     }
+    pub fn minimized(_: usize) -> bool {
+        false
+    }
     pub fn front_game() -> Option<bool> {
         None
     }
@@ -95,6 +98,11 @@ mod os {
         let window = window as *mut c_void;
         // SAFETY: both only look the handle up.
         !window.is_null() && unsafe { IsWindow(window) != 0 && IsWindowVisible(window) != 0 }
+    }
+
+    pub fn minimized(window: usize) -> bool {
+        // SAFETY: only looks the handle up.
+        alive(window) && unsafe { IsIconic(window as *mut c_void) != 0 }
     }
 
     /// Whether, with no desktop running, no window is in front to be seen.
@@ -337,8 +345,8 @@ mod os {
 }
 
 pub use os::{
-    alive, capture, front_game, front_name, hide_minimized, is_ours, minimize, nothing_in_front,
-    switch_to, tuck_away,
+    alive, capture, front_game, front_name, hide_minimized, is_ours, minimize, minimized,
+    nothing_in_front, switch_to, tuck_away,
 };
 
 #[cfg(test)]
