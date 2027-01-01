@@ -90,7 +90,9 @@ impl App {
                 // The ROG button goes to the launcher and, from there, back to the game.
                 Press::Home => {
                     self.close_child();
-                    if os::in_front().unwrap_or(self.focused) {
+                    if os::in_front().unwrap_or(self.focused)
+                        || self.waiting_to_resume(os::foreground())
+                    {
                         if self.running_alive() {
                             self.resume_game();
                         } else {
