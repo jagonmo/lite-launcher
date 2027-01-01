@@ -171,6 +171,10 @@ fn handle(
     pads: &mut Pads,
     mouse: &MouseUtil,
 ) -> bool {
+    // Counted even while unfocused, for the log: it shows whether the controller arrives.
+    if matches!(e, Event::ControllerButtonDown { .. }) {
+        app.pad_presses += 1;
+    }
     match e {
         Event::Quit { .. } => return false,
         Event::Window { win_event, .. } => match win_event {

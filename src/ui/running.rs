@@ -63,6 +63,12 @@ impl App {
             && self.running.as_ref().is_some_and(|r| r.window != front)
     }
 
+    pub(super) fn running_minimized(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|r| screen::minimized(r.window))
+    }
+
     pub(super) fn running_alive(&self) -> bool {
         self.running
             .as_ref()

@@ -478,6 +478,8 @@ pub struct App {
     overlay: Option<overlay::Overlay>,
     /// The panel shown over a game, while there is one.
     child: Option<overlay::Child>,
+    /// Controller buttons received so far.
+    pub pad_presses: u32,
     /// The volume level on screen, and the process that shows it over games.
     volume_popup: Option<volume::Popup>,
     volume_child: Option<std::process::Child>,
@@ -653,6 +655,7 @@ impl App {
             popup_only: None,
             popup_ch: std::sync::mpsc::channel(),
             child: None,
+            pad_presses: 0,
             running: None,
             resume_open: false,
             button_ch: std::sync::mpsc::channel(),
@@ -860,6 +863,7 @@ impl App {
                 .into_iter()
                 .chain(self.splash_wake())
                 .chain(self.redraw_wake())
+                .chain(self.child_wake())
                 .chain(self.rescue_wake())
                 .chain(self.tidy_at)
                 .chain(self.volume_wake())

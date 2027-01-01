@@ -10,6 +10,8 @@ use crate::buttons::{self, Press};
 
 /// The flag that starts LiteGame as just the panel.
 pub const FLAG: &str = "--overlay";
+/// How often the launcher checks on a game while the panel floats over it.
+const ADOPT_EVERY: Duration = Duration::from_millis(500);
 
 /// An untouched panel closes by itself: its input may never arrive.
 const IDLE: Duration = Duration::from_secs(15);
@@ -81,6 +83,12 @@ impl App {
             if !self.focused && os::in_front() == Some(true) {
                 self.focus_regained();
             }
+            buttons::note(&format!(
+                "front {}, focused {}, pad presses {}",
+                crate::screen::front_name(),
+                self.focused,
+                self.pad_presses
+            ));
             match press {
                 Press::Menu if self.child.is_some() => self.close_child(),
                 // Ask the system which window is in front: a missed focus event must not
@@ -117,6 +125,7 @@ impl App {
             self.dirty = true;
         }
         self.reap_child();
+        self.adopt_panel();
         if self
             .overlay
             .as_ref()
@@ -160,6 +169,30 @@ impl App {
             buttons::note("panel: closed by button");
             self.reload_settings();
         }
+    }
+
+    pub(super) fn child_wake(&self) -> Option<Instant> {
+        self.child.as_ref().map(|_| Instant::now() + ADOPT_EVERY)
+    }
+
+    /// A game in exclusive full screen minimizes when the panel opens over it, which leaves
+    /// the panel stranded over the launcher. The launcher's own panel takes its place.
+    fn adopt_panel(&mut self) {
+        if self.child.is_none() {
+            return;
+        }
+        if !self.running_minimized() {
+            return;
+        }
+        buttons::note("game minimized: panel moves to the launcher");
+        self.close_child();
+        self.show_launcher();
+        self.canvas.window_mut().restore();
+        os::to_front();
+        self.focus_regained();
+        self.fit_screen();
+        self.keep_drawing();
+        self.toggle_panel();
     }
 
     fn reap_child(&mut self) {
