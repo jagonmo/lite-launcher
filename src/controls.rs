@@ -161,6 +161,9 @@ fn worker(rx: Receiver<Cmd>, own: Sender<Cmd>, send: impl Fn(State) -> bool) {
     while let Ok(first) = rx.recv() {
         let mut cmds = vec![first];
         cmds.extend(rx.try_iter());
+        // The panel shows a change at once; afterwards it is told what really happened, or a
+        // reading sent before the change could stay on screen for good.
+        let mut confirm_volume = false;
         for c in coalesce(cmds) {
             match c {
                 Cmd::Refresh => {
@@ -184,10 +187,12 @@ fn worker(rx: Receiver<Cmd>, own: Sender<Cmd>, send: impl Fn(State) -> bool) {
                 Cmd::Volume(v) => {
                     os.set_volume(v);
                     st.volume = Some(v);
+                    confirm_volume = true;
                 }
                 Cmd::Mute(m) => {
                     os.set_mute(m);
                     st.muted = m;
+                    confirm_volume = true;
                 }
                 Cmd::Output(i) => {
                     if let Some(o) = st.outputs.get(i) {
@@ -251,6 +256,10 @@ fn worker(rx: Receiver<Cmd>, own: Sender<Cmd>, send: impl Fn(State) -> bool) {
                 }
                 Cmd::Sleep | Cmd::Restart | Cmd::Shutdown => os.power(c),
             }
+        }
+        if confirm_volume {
+            os.read_volume(&mut st);
+            send(st.clone());
         }
     }
 }
