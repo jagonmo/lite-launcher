@@ -1,4 +1,4 @@
-//! LiteLauncher: lightweight full-screen launcher for playing with a controller.
+//! LiteGame: lightweight full-screen launcher for playing with a controller.
 //! It only redraws when something changes or animates, and does nothing while a game has focus.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -448,7 +448,7 @@ fn notify(msg: &str) {
     if cfg!(all(windows, not(debug_assertions))) {
         let _ = sdl2::messagebox::show_simple_message_box(
             sdl2::messagebox::MessageBoxFlag::INFORMATION,
-            "LiteLauncher",
+            "LiteGame",
             msg,
             None,
         );
@@ -458,11 +458,11 @@ fn notify(msg: &str) {
 fn fail(msg: &str) -> ! {
     let _ = sdl2::messagebox::show_simple_message_box(
         sdl2::messagebox::MessageBoxFlag::ERROR,
-        "LiteLauncher",
+        "LiteGame",
         msg,
         None,
     );
-    eprintln!("LiteLauncher: {msg}");
+    eprintln!("LiteGame: {msg}");
     std::process::exit(1)
 }
 
@@ -479,7 +479,7 @@ fn main() {
     // --add <path> [--name <name>]: adds an executable/shortcut to games.json and exits.
     if has("--add") {
         let Some(path) = arg_after(&args, "--add") else {
-            notify("Usage: litelauncher --add <path> [--name <name>]");
+            notify("Usage: litegame --add <path> [--name <name>]");
             std::process::exit(2)
         };
         let cfg = platform::config_file();
@@ -546,7 +546,7 @@ fn main() {
         .unwrap_or((1280, 720));
     let windowed = has("--windowed") || has("--size");
     let make_window = |fullscreen: bool| {
-        let mut wb = video.window("LiteLauncher", ww, wh);
+        let mut wb = video.window("LiteGame", ww, wh);
         wb.allow_highdpi().position_centered();
         if fullscreen {
             wb.fullscreen_desktop();

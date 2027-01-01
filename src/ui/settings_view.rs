@@ -736,14 +736,13 @@ impl App {
     fn draw_about(&mut self, x: f32, y: f32, w: f32, sc: f32, p: f32) {
         let s = self.s;
         let mut y = y;
-        // Feather in the accent color.
+        // The logo keeps its own colors.
         let fs = 120.0 * sc;
-        let acc = self.settings.accent;
-        let feather = &mut self.icons.feather;
-        blit(&mut self.canvas, feather, x, y, fs, fs, p, acc);
+        let logo = &mut self.icons.logo;
+        blit(&mut self.canvas, logo, x, y, fs, fs, p, (255, 255, 255));
         let tx = x + fs + 28.0 * sc;
         self.draw_text(
-            "LiteLauncher",
+            "LiteGame",
             44.0 * sc,
             true,
             None,

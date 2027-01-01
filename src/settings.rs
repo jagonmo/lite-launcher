@@ -33,11 +33,11 @@ impl LangPref {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
-    /// Accent color (selection borders, buttons, feather).
+    /// Accent color (selection borders, buttons, boot glow).
     pub accent: (u8, u8, u8),
-    /// Feather animation at startup.
+    /// Logo animation at startup.
     pub boot_animation: bool,
-    /// Feather "heartbeat" sound.
+    /// Chime when the logo lands.
     pub boot_sound: bool,
     /// 24-hour clock (otherwise 12-hour).
     pub clock_24h: bool,
@@ -49,7 +49,7 @@ pub struct Settings {
     pub wallpaper: String,
     /// The accent color is taken from the wallpaper.
     pub accent_sync: bool,
-    /// Windows: close Steam when you come back from a Steam game, if LiteLauncher started it.
+    /// Windows: close Steam when you come back from a Steam game, if LiteGame started it.
     pub close_steam: bool,
     /// Favorite game ids in the user's order ("steam:620", "pc:<path>"…); the first is shown large.
     pub favorites: Vec<String>,

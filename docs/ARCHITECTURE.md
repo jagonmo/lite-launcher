@@ -1,6 +1,6 @@
 # Architecture
 
-How LiteLauncher is put together. To use it, see the [README](../README.md); to build, test and
+How LiteGame is put together. To use it, see the [README](../README.md); to build, test and
 release, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Design goals
@@ -86,7 +86,7 @@ A single `struct App` holds the state and the drawing. Its parts:
   `unsafe_textures` feature).
 - **State:** `dirty`, `animating`, `anim_reason`, `focused`, `status` / `status_until`.
 
-`render()` draws according to the time since startup: boot animation (feather, heartbeat and its
+`render()` draws according to the time since startup: boot animation (logo, pulse and its
 sound; `T_LAND`, `T_UI`, `T_DONE`, slowed down by `BOOT_SLOW`), then `draw_home` or the Settings
 screen, `draw_topbar` (title, stores, clock, Bluetooth, Wi-Fi, battery, gear) and `draw_footer`
 (button glyphs for the controller in use).
@@ -134,7 +134,7 @@ pub struct Game {
 ```
 
 `scan_all()` merges every source below + `games.json`, combines the dates with `state.json` (what
-LiteLauncher launched) and sorts by name.
+LiteGame launched) and sorts by name.
 
 | Source | Where it reads | Filters out |
 |--------|----------------|-------------|
@@ -224,8 +224,8 @@ They all live in the same folder (`platform::config_dir_in_use`):
 | `wallpapers/` | the user | created when first listed |
 
 Location: next to the executable if a `games.json` exists there (portable mode); otherwise
-`%APPDATA%\LiteLauncher` on Windows or `$XDG_CONFIG_HOME/litelauncher` (usually
-`~/.config/litelauncher`) on Linux. `LITELAUNCHER_CONFIG` points to another `games.json`.
+`%APPDATA%\LiteGame` on Windows or `$XDG_CONFIG_HOME/litegame` (usually
+`~/.config/litegame`) on Linux. `LITELAUNCHER_CONFIG` points to another `games.json`.
 
 ## OS-specific code
 
@@ -237,7 +237,7 @@ a twin on the other with the same signature. Those used by only one OS carry
 ## SteamOS and Game Mode
 
 In Game Mode the screen is managed by gamescope and only shows what Steam launches, so
-LiteLauncher is installed as a non-Steam game (no Decky plugin: a process started from a plugin
+LiteGame is installed as a non-Steam game (no Decky plugin: a process started from a plugin
 would not be visible). `platform::game_mode()` recognizes any gamescope session (SteamOS,
 Bazzite, ChimeraOS) by `XDG_CURRENT_DESKTOP=gamescope` or `GAMESCOPE_WAYLAND_DISPLAY`;
 `LITELAUNCHER_GAMEMODE=1` / `0` forces it. The logic lives in `game_mode_from`, which takes the
@@ -245,4 +245,4 @@ variable reader so it can be tested.
 
 There Steam is the session: nothing may close or restart it. Anything that depends on Game Mode
 checks `game_mode()` (today only `stores::detect`). Still to be tested on a Deck: how Steam games
-launched from the LiteLauncher shortcut behave, and SDL focus events under gamescope.
+launched from the LiteGame shortcut behave, and SDL focus events under gamescope.

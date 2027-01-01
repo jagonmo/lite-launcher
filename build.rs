@@ -1,4 +1,4 @@
-//! Embeds the feather icon in the Windows .exe (taskbar, Explorer, Alt+Tab).
+//! Embeds the app icon in the Windows .exe (taskbar, Explorer, Alt+Tab).
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/icon.ico");
@@ -6,8 +6,8 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/icon.ico");
-        res.set("ProductName", "LiteLauncher");
-        res.set("FileDescription", "LiteLauncher");
+        res.set("ProductName", "LiteGame");
+        res.set("FileDescription", "LiteGame");
         if let Err(e) = res.compile() {
             println!("cargo:warning=could not embed the icon: {e}");
         }

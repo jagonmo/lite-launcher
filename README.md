@@ -1,4 +1,4 @@
-# LiteLauncher
+# LiteGame
 
 A lightweight full-screen launcher for playing with a controller. It is meant to be the home app
 of Xbox mode (Full Screen Experience) on Windows handhelds like the ROG Ally, and it also works
@@ -11,7 +11,7 @@ Written in Rust with SDL2.
   using the covers, background art and logos Steam already keeps on your disk.
 - **Top bar** with clock, battery, Bluetooth on/off and the network: Ethernet, Wi-Fi signal,
   Wi-Fi without a network, Wi-Fi off or airplane mode; plus shortcuts to your **stores**.
-- **Boot animation** with the feather and its sound (both can be turned off).
+- **Boot animation** with a falling handheld console and its sound (both can be turned off).
 - **On-screen buttons that match your controller**: Xbox (A/Y), PlayStation (✕/△), Nintendo (B/X),
   other controllers, or keyboard and mouse (Enter/F5, click and wheel). It switches on its own
   when you use another device.
@@ -28,7 +28,7 @@ Written in Rust with SDL2.
 GitHub Actions builds **Windows** and **Linux** on every push:
 
 - **Every push to `main`** (or "Run workflow"): **Actions** tab → the run → *Artifacts*.
-- **Every `v*` tag**: also creates a **Release** with `LiteLauncher.exe` and `LiteLauncher-linux-x64.tar.gz`.
+- **Every `v*` tag**: also creates a **Release** with `LiteGame.exe` and `LiteGame-linux-x64.tar.gz`.
   You can create the tag from the GitHub web UI when drafting a new release, or with:
 
 ```bash
@@ -88,7 +88,7 @@ copy images to the `wallpapers` folder (next to `settings.json`; Settings → Wa
 
 - Still: PNG, JPG, BMP and WebP. They are scaled down to the screen size to save memory.
 - Animated: GIF and animated WebP. They are decoded frame by frame, the screen is only redrawn at
-  the animation's pace, and they pause while you play (when LiteLauncher is not in the foreground).
+  the animation's pace, and they pause while you play (when LiteGame is not in the foreground).
 - Video (MP4) is not supported: it would need a heavy video decoder. You can convert a video to
   animated WebP, for example: `ffmpeg -i wallpaper.mp4 -vf "fps=24,scale=1280:-1" -loop 0 wallpaper.webp`.
 - "Accent color from wallpaper" takes the main hue of the image; picking a color by hand turns it off.
@@ -109,16 +109,16 @@ On Windows, Steam games are launched with `steam.exe -silent -applaunch <id>`: i
 running, it starts in the system tray only, with no window or Big Picture. Steam has to keep
 running while you play (most games require it).
 
-- **No internet:** if Steam is not running yet and its servers can't be reached, LiteLauncher adds
+- **No internet:** if Steam is not running yet and its servers can't be reached, LiteGame adds
   `-offlinemode`, so Steam starts straight in offline mode instead of asking. Offline mode only
   works if this account has signed in on this machine before.
 - **Close Steam after playing** (Settings → Appearance, on by default): when you come back from a
-  Steam game that LiteLauncher started Steam for, Steam is closed cleanly to free its memory. It
+  Steam game that LiteGame started Steam for, Steam is closed cleanly to free its memory. It
   is left open if Steam was already running, or if you opened it from the store icon.
 
 ## Memory while playing
 
-When a game stays in the foreground for 8 seconds, LiteLauncher drops its cached covers, text
+When a game stays in the foreground for 8 seconds, LiteGame drops its cached covers, text
 and wallpaper and asks Windows to take that memory back, so the game gets it. Short visits
 elsewhere (the Xbox button's Game Bar, a notification) don't trigger it, so covers don't reload
 every time. Everything is reloaded when you return; the library is rescanned in the background.
@@ -130,7 +130,7 @@ the Xbox app, GOG Galaxy, EA app, Ubisoft Connect, GeForce NOW, Battle.net and A
 
 - **A / Enter / click:** opens the store (Steam in Big Picture mode, comfortable with a controller).
 - **X / X key / right click:** closes it. A dot under the icon means the store is running.
-- When you come back to LiteLauncher the library refreshes on its own, so whatever you downloaded shows up.
+- When you come back to LiteGame the library refreshes on its own, so whatever you downloaded shows up.
 
 The icons are taken from the stores installed on your machine. They don't show up in SteamOS
 Game Mode (see [Using it on SteamOS](#using-it-on-steamos-steam-deck-game-mode)).
@@ -139,7 +139,7 @@ Game Mode (see [Using it on SteamOS](#using-it-on-steamos-steam-deck-game-mode))
 
 From the gear ⚙ next to the clock, the Menu/Start button or Esc:
 
-- **Appearance:** accent color (8 colors or a custom hue bar), boot animation, heartbeat sound,
+- **Appearance:** accent color (8 colors or a custom hue bar), boot animation, startup chime,
   24 h / 12 h clock, store shortcuts on or off and (Windows) closing Steam after playing.
 - **Wallpaper:** a built-in wallpaper, one from the `wallpapers` folder, or the focused game's art
   (default), and whether the accent color comes from the wallpaper.
@@ -165,7 +165,7 @@ also edit by hand:
 }
 ```
 
-`state.json` (same folder) records when you launched each game from LiteLauncher, so
+`state.json` (same folder) records when you launched each game from LiteGame, so
 "Continue playing" also works for Epic and manually added games.
 
 ## Platforms
@@ -191,22 +191,26 @@ On Linux, Heroic needs its `heroic://` link registered (the Flatpak and AppImage
 
 There are four ways, and all of them write to the same `games.json` file:
 
-1. **From LiteLauncher:** Settings → Library → "Add a game or app…" opens a file browser you can
+1. **From LiteGame:** Settings → Library → "Add a game or app…" opens a file browser you can
    use with the controller. It starts at the usual places (Desktop, Start menu, Program Files,
    Downloads, every drive) and only lists folders and things that can be launched (`.exe`,
    `.lnk`, `.url`, `.bat`, `.cmd`, `.gfnpc`; on Linux AppImages, scripts and executables). A adds
    the selected file, B goes up a folder.
-2. **Drag and drop** an `.exe`, shortcut (`.lnk`) or AppImage onto the LiteLauncher window.
-3. **Command line:** `LiteLauncher.exe --add "D:\Games\MyGame\game.exe" --name "My game"`
+2. **Drag and drop** an `.exe`, shortcut (`.lnk`) or AppImage onto the LiteGame window.
+3. **Command line:** `LiteGame.exe --add "D:\Games\MyGame\game.exe" --name "My game"`
 4. **Edit `games.json`** by hand (for arguments, working folder or commands like `flatpak`).
 
 Where `games.json` lives (`--config` prints the exact path):
 
 | System   | Path |
 |----------|------|
-| Windows  | `%APPDATA%\LiteLauncher\games.json` |
-| Linux    | `~/.config/litelauncher/games.json` |
+| Windows  | `%APPDATA%\LiteGame\games.json` |
+| Linux    | `~/.config/litegame/games.json` |
 | Portable | if there is a `games.json` next to the executable, that one is used |
+
+The app used to be called LiteLauncher. If that older folder exists and the new one does not,
+it keeps being used, so your settings and games carry over. The executable is now `LiteGame.exe`:
+if AnyFSE or a Steam shortcut points to the old one, point it to the new file.
 
 Format (see also `games.example.json`):
 
@@ -234,7 +238,7 @@ Format (see also `games.example.json`):
 On Windows, shortcuts (`.lnk`, `.url`), `.bat` files and programs that need administrator rights
 are opened through the shell, so the usual UAC prompt appears.
 Changes to the file show up when you return to the launcher, or by pressing **Y**. To remove a
-game or app you added, press X on it → "Remove from LiteLauncher" (only the `games.json` entry is
+game or app you added, press X on it → "Remove from LiteGame" (only the `games.json` entry is
 removed, never the program).
 
 ## Building locally
@@ -253,7 +257,7 @@ Useful options while developing:
 | Option | What it does |
 |--------|--------------|
 | `--windowed` | 1280×720 window instead of full screen |
-| `--list` | Prints the detected games and exits (on Windows: `LiteLauncher.exe --list > games.txt`) |
+| `--list` | Prints the detected games and exits (on Windows: `LiteGame.exe --list > games.txt`) |
 | `--add <path> [--name <name>]` | Adds a game/app to `games.json` |
 | `--launch "<name>"` | Opens a game by name and exits (useful for shortcuts) |
 | `--config` | Shows where `games.json` is |
@@ -269,37 +273,37 @@ uses another `games.json`; `LITELAUNCHER_GAMEMODE=1` (or `0`) forces SteamOS Gam
 ## Using it as the Xbox mode home app
 
 1. Install [AnyFSE](https://codeberg.org/ashpynov/AnyFSE).
-2. Open AnyFSE from the Start menu → right click → **Configure** → *custom executable* → `LiteLauncher.exe`.
+2. Open AnyFSE from the Start menu → right click → **Configure** → *custom executable* → `LiteGame.exe`.
 3. In **Settings → Gaming → Full screen experience**, choose AnyFSE as the home app.
 
 ## Using it on SteamOS (Steam Deck, Game Mode)
 
 In Game Mode the screen belongs to Steam: only what Steam launches is shown. That's why
-LiteLauncher is added to Steam as a non-Steam game and opened from the library.
+LiteGame is added to Steam as a non-Steam game and opened from the library.
 
 1. Switch to **Desktop Mode**.
-2. Download `LiteLauncher-linux-x64.tar.gz` from the latest
+2. Download `LiteGame-linux-x64.tar.gz` from the latest
    [Release](https://github.com/jagonmo/lite-launcher/releases) and extract it to a fixed folder,
-   for example `~/Applications/LiteLauncher/`. Make sure it is executable
-   (`chmod +x ~/Applications/LiteLauncher/litelauncher`).
+   for example `~/Applications/LiteGame/`. Make sure it is executable
+   (`chmod +x ~/Applications/LiteGame/litegame`).
 3. Open Steam → **Games → Add a Non-Steam Game to My Library** → **Browse** → pick
-   `litelauncher` → **Add Selected Programs**.
-4. Optional: in the shortcut's properties rename it to "LiteLauncher" and give it artwork
+   `litegame` → **Add Selected Programs**.
+4. Optional: in the shortcut's properties rename it to "LiteGame" and give it artwork
    (the icons are in the repository's `assets` folder).
 5. Go back to **Game Mode** and open it from the library (*Non-Steam* collection).
 
 No launch options are needed: it already opens full screen. If a game is missing,
-`litelauncher --list` in Desktop Mode shows what it detects.
+`litegame --list` in Desktop Mode shows what it detects.
 
 What's different in Game Mode (detected from the gamescope session):
 
 - **No store icons.** Steam already is the home screen, and closing it would end the session.
-- Steam counts everything you open from LiteLauncher as time played in "LiteLauncher".
-- To leave LiteLauncher use the Steam button → **Exit game**.
+- Steam counts everything you open from LiteGame as time played in "LiteGame".
+- To leave LiteGame use the Steam button → **Exit game**.
 
 Still to be tested on a Steam Deck (let us know how it goes by opening an issue):
 
-- Launching Steam games from LiteLauncher and coming back to it when they close.
+- Launching Steam games from LiteGame and coming back to it when they close.
 - The library refreshing when you come back from a game.
 - Games and apps from `games.json` (for example `flatpak run …`).
 - Heroic games (Epic, GOG, Amazon) launched through `heroic://` from inside the shortcut.
@@ -322,7 +326,7 @@ src/
   wallpaper.rs      built-in and custom wallpapers, animated frames, accent from image
   settings.rs       settings.json
   state.rs          state.json (last played)
-  sound.rs          heartbeat sound
+  sound.rs          startup chime
   text.rs           text with fontdue (pure Rust)
   i18n.rs           UI strings and system language
   platform.rs       OS-dependent bits (Steam paths, opening URIs, fonts)

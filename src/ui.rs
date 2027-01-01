@@ -1,5 +1,5 @@
 //! UI: style C home (featured + recents + per-platform rows), status bar,
-//! controller navigation and the feather boot animation.
+//! controller navigation and the logo boot animation.
 //!
 //! Everything expensive (art, text, rounded shapes, shadows) is drawn once on the CPU and
 //! uploaded as a texture; each frame only copies textures. With no animation running, nothing is redrawn.
@@ -44,14 +44,14 @@ const SOFT: Rgb = (205, 212, 225);
 const PANEL: Rgb = (30, 34, 46);
 
 // Boot animation timestamps (seconds).
-const T_LAND: f32 = 1.0; // the feather lands: heartbeat + sound
+const T_LAND: f32 = 1.0; // the logo lands: pulse + chime
 const T_LOGO_OUT: f32 = 1.85;
 const T_UI: f32 = 2.15; // the UI starts coming in
 const T_DONE: f32 = 3.6;
-/// The feather runs slower than the rest: its part (up to T_UI) lasts this factor longer.
+/// The logo's fall runs slower than the rest: its part (up to T_UI) lasts this factor longer.
 const BOOT_SLOW: f32 = 1.4;
 
-/// Real time → animation time: slow during the feather, normal afterwards.
+/// Real time → animation time: slow during the logo's fall, normal afterwards.
 fn boot_clock(t: f32) -> f32 {
     if t < T_UI * BOOT_SLOW {
         t / BOOT_SLOW
@@ -354,7 +354,7 @@ pub enum Hit {
 }
 
 pub struct Icons {
-    feather: Tex,
+    logo: Tex,
     glow: Tex,
     ring: Tex,
     wifi: [Tex; 4],
@@ -464,7 +464,7 @@ pub struct App {
     pub screen: Screen,
     stores: Vec<Store>,
     store_run: Vec<bool>,
-    /// LiteLauncher started Steam to launch a game (so it may close it afterwards).
+    /// LiteGame started Steam to launch a game (so it may close it afterwards).
     steam_launched: bool,
     /// The user opened Steam from the store icon: never close it automatically.
     steam_user: bool,
@@ -496,8 +496,8 @@ impl App {
         let tc = canvas.texture_creator();
         let up = |b: &[u8]| upload(&tc, &png(b)).expect("textura");
         let icons = Icons {
-            feather: up(include_bytes!("../assets/feather.png")),
-            glow: up(include_bytes!("../assets/feather_glow.png")),
+            logo: up(include_bytes!("../assets/logo.png")),
+            glow: up(include_bytes!("../assets/logo_glow.png")),
             ring: up(include_bytes!("../assets/ring.png")),
             wifi: [
                 up(include_bytes!("../assets/wifi0.png")),
@@ -1502,7 +1502,7 @@ impl App {
         crate::platform::trim_memory();
     }
 
-    /// Back in the foreground: reload what `release_memory` dropped and, if LiteLauncher started
+    /// Back in the foreground: reload what `release_memory` dropped and, if LiteGame started
     /// Steam for a game that has ended, close Steam.
     pub fn focus_regained(&mut self) {
         self.focused = true;
@@ -1972,7 +1972,7 @@ impl App {
             && t >= T_LAND
         {
             self.sound_played = true;
-            if let (Some(audio), Some(wav)) = (&self.audio, sound::parse_wav(sound::HEARTBEAT)) {
+            if let (Some(audio), Some(wav)) = (&self.audio, sound::parse_wav(sound::CHIME)) {
                 self.playing = sound::play(audio, &wav);
             }
         }
@@ -2121,7 +2121,7 @@ impl App {
         }
         self.draw_footer(&l, ui_t);
 
-        // 5) Boot feather on top of everything.
+        // 5) Boot logo on top of everything.
         if self.settings.boot_animation && t < T_UI + 0.2 {
             self.draw_boot(&l, t);
         }
@@ -2644,8 +2644,8 @@ impl App {
         let rot = 18.0 * (2.0 * PI * 1.1 * pf).cos() * sway;
         let fy = cy - 300.0 * sc * (1.0 - fall) - 40.0 * sc * out;
         let a = clamp01(pf * 3.0) * (1.0 - out);
-        let size = 240.0 * sc;
-        // Glow and ripple when it lands (the "heartbeat").
+        let size = 310.0 * sc;
+        // Glow and ripple when it lands (the pulse).
         let glow = (PI * clamp01((t - 0.95) / 0.9)).sin() * 0.55 * (1.0 - out);
         let gs = size * 1.6;
         blit(
@@ -2674,18 +2674,18 @@ impl App {
         }
         blit_rot(
             &mut self.canvas,
-            &mut self.icons.feather,
+            &mut self.icons.logo,
             cx + dx,
             fy,
             size,
             size,
             rot,
             a,
-            acc,
+            (255, 255, 255),
         );
         // Name.
         let pw = ease_out((t - 1.05) / 0.45);
-        let name = "LiteLauncher";
+        let name = "LiteGame";
         let (tw, _) = self.text_size(name, 46.0 * sc, true);
         let ty = cy + 150.0 * sc + 14.0 * sc * (1.0 - pw) - 40.0 * sc * out;
         self.draw_text(

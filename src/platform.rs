@@ -266,22 +266,33 @@ pub fn config_dir_in_use() -> PathBuf {
 
 #[cfg(windows)]
 fn config_dir() -> PathBuf {
-    // %APPDATA%\LiteLauncher
-    std::env::var_os("APPDATA")
+    // %APPDATA%\LiteGame
+    let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("LiteLauncher")
+        .unwrap_or_else(|| PathBuf::from("."));
+    app_dir(&base, "LiteGame", "LiteLauncher")
 }
 
 #[cfg(not(windows))]
 fn config_dir() -> PathBuf {
-    // $XDG_CONFIG_HOME/litelauncher  (normalmente ~/.config/litelauncher)
-    std::env::var_os("XDG_CONFIG_HOME")
+    // $XDG_CONFIG_HOME/litegame (usually ~/.config/litegame)
+    let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("litelauncher")
+        .unwrap_or_else(|| PathBuf::from("."));
+    app_dir(&base, "litegame", "litelauncher")
+}
+
+/// The app's folder under `base`. Installs from before the rename keep using their old folder,
+/// so settings, favorites and wallpapers are not lost.
+fn app_dir(base: &Path, name: &str, old: &str) -> PathBuf {
+    let (new, old) = (base.join(name), base.join(old));
+    if !new.exists() && old.is_dir() {
+        old
+    } else {
+        new
+    }
 }
 
 // ----------------------------------------------------------------- fonts
@@ -376,5 +387,16 @@ mod tests {
             gs,
             ("LITELAUNCHER_GAMEMODE", "other")
         ])));
+    }
+
+    #[test]
+    fn old_config_folder_is_kept() {
+        let base = std::env::temp_dir().join(format!("litegame-dir-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("Old")).unwrap();
+        assert_eq!(app_dir(&base, "New", "Old"), base.join("Old"));
+        std::fs::create_dir_all(base.join("New")).unwrap();
+        assert_eq!(app_dir(&base, "New", "Old"), base.join("New"));
+        std::fs::remove_dir_all(&base).unwrap();
+        assert_eq!(app_dir(&base, "New", "Old"), base.join("New"));
     }
 }
