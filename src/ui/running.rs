@@ -83,7 +83,10 @@ impl App {
             if r.window != 0 {
                 !screen::alive(r.window)
             } else {
-                self.focused && self.overlay.is_none() && r.since.elapsed() >= STARTING
+                self.focused
+                    && self.overlay.is_none()
+                    && self.splash.is_none()
+                    && r.since.elapsed() >= STARTING
             }
         });
         if ended {

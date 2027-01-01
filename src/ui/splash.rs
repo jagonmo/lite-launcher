@@ -5,7 +5,12 @@ use super::*;
 /// How long the cartridge takes to go in.
 const INSERT: f32 = 0.75;
 /// Give up waiting for the game to take the screen.
-const TIMEOUT: Duration = Duration::from_secs(12);
+const TIMEOUT: Duration = Duration::from_secs(120);
+/// How often the window in front is checked while waiting.
+const CHECK: Duration = Duration::from_millis(500);
+/// Checks in a row that show the game: a full-screen window, or any other that stays.
+const FULL_SCREEN_CHECKS: u32 = 2;
+const WINDOW_CHECKS: u32 = 16;
 /// A return sooner than this is the game still starting, so its screen mode is kept.
 const MIN_PLAY: Duration = Duration::from_secs(15);
 
@@ -13,6 +18,16 @@ pub(super) struct Splash {
     game: usize,
     since: Instant,
     clicked: bool,
+    next_check: Instant,
+    full: u32,
+    other: u32,
+}
+
+/// Counts what is in front (see `screen::front_game`); `true` once the game is there.
+fn game_is_up(front: Option<bool>, full: &mut u32, other: &mut u32) -> bool {
+    *full = if front == Some(true) { *full + 1 } else { 0 };
+    *other = if front.is_some() { *other + 1 } else { 0 };
+    *full >= FULL_SCREEN_CHECKS || *other >= WINDOW_CHECKS
 }
 
 /// How far in the cartridge is (0 to 1) at `t` seconds: falls fast, then settles.
@@ -28,6 +43,9 @@ impl App {
             game,
             since: Instant::now(),
             clicked: false,
+            next_check: Instant::now() + CHECK,
+            full: 0,
+            other: 0,
         });
         self.track_game(game);
         if self.apply_game_display() {
@@ -37,7 +55,7 @@ impl App {
     }
 
     /// Back in the launcher: the screen goes back to normal after playing. The cartridge
-    /// stays until its time is up, because store clients open a window while the game
+    /// stays until the game is seen, because store clients open a window while the game
     /// starts and hand the focus back when it closes, which would flash the home screen.
     pub(super) fn game_over(&mut self) {
         if self
@@ -56,12 +74,28 @@ impl App {
     }
 
     pub(super) fn splash_wake(&self) -> Option<Instant> {
-        self.splash.as_ref().map(|s| s.since + TIMEOUT)
+        self.splash.as_ref().map(|s| s.next_check)
     }
 
+    /// Takes the cartridge away once the game has the screen, or gives up on it.
     pub(super) fn poll_splash(&mut self) {
-        if self.splash_wake().is_some_and(|t| Instant::now() >= t) {
+        let Some(sp) = self.splash.as_mut() else {
+            return;
+        };
+        let now = Instant::now();
+        if now < sp.next_check {
+            return;
+        }
+        sp.next_check = now + CHECK;
+        if game_is_up(crate::screen::front_game(), &mut sp.full, &mut sp.other) {
             self.close_splash();
+        } else if sp.since.elapsed() >= TIMEOUT {
+            let game = sp.game;
+            self.close_splash();
+            if let Some(g) = self.games.get(game) {
+                let text = i18n::fill(self.s.failed, &g.name);
+                self.set_status(text);
+            }
         }
     }
 
@@ -72,6 +106,9 @@ impl App {
                 game: self.recents.first().copied().unwrap_or(0),
                 since: Instant::now() - Duration::from_secs(2),
                 clicked: true,
+                next_check: Instant::now() + CHECK,
+                full: 0,
+                other: 0,
             });
         }
     }
@@ -164,6 +201,21 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waits_for_the_game_to_be_in_front() {
+        let (mut full, mut other) = (0, 0);
+        assert!(!game_is_up(None, &mut full, &mut other));
+        assert!(!game_is_up(Some(true), &mut full, &mut other));
+        assert!(!game_is_up(None, &mut full, &mut other));
+        assert!(!game_is_up(Some(true), &mut full, &mut other));
+        assert!(game_is_up(Some(true), &mut full, &mut other));
+        let (mut full, mut other) = (0, 0);
+        for _ in 1..WINDOW_CHECKS {
+            assert!(!game_is_up(Some(false), &mut full, &mut other));
+        }
+        assert!(game_is_up(Some(false), &mut full, &mut other));
+    }
 
     #[test]
     fn cartridge_goes_in_and_stays() {
