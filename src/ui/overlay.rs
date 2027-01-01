@@ -77,6 +77,10 @@ impl App {
             if self.booting() {
                 continue;
             }
+            // In front but never told so: nothing would be drawn in answer to the button.
+            if !self.focused && os::in_front() == Some(true) {
+                self.focus_regained();
+            }
             match press {
                 Press::Menu if self.child.is_some() => self.close_child(),
                 // Ask the system which window is in front: a missed focus event must not
