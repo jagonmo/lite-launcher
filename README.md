@@ -84,6 +84,8 @@ full screen, or one Windows does not let LiteGame cover, is minimized while the 
 is open. Armoury Crate, if installed, reacts to the same buttons. Codes of the buttons pressed
 are kept in `buttons.log` next to `games.json`.
 
+Without the desktop, LiteGame handles the volume buttons itself.
+
 LiteGame starts in console mode when full screen: it closes the Windows desktop, Game Bar, the
 touch keyboard, ASUS Command Center and AMD's Radeon Software. Turn it off in Settings.
 `scripts/trim-services.ps1` (run once, as administrator; `-Undo` reverts it) also disables
