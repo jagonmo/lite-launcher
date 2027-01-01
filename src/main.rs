@@ -387,7 +387,7 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
 
     loop {
         app.poll_background();
-        if app.overlay_done() {
+        if app.overlay_done() || app.quit {
             return;
         }
         if (app.focused || app.booting()) && (app.dirty || app.animating) {
@@ -711,6 +711,9 @@ fn main() {
     }
     if !windowed && !has("--demo") && !has("--screenshot") {
         app.apply_on_start();
+    }
+    if has(ui::AFTER_GAME_FLAG) {
+        app.after_game(has(ui::CLOSE_STEAM_FLAG), has(ui::CLOSE_DESKTOP_FLAG));
     }
 
     // --screenshot <file.bmp> [--at <sec>] [--focus feature|side:N|row:R:C]: one frame and exit.

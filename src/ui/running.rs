@@ -4,6 +4,12 @@ use super::*;
 use crate::controls::Cmd;
 use crate::screen;
 
+/// Command-line flags of the fresh start after a game.
+pub const AFTER_GAME_FLAG: &str = "--after-game";
+pub const CLOSE_STEAM_FLAG: &str = "--close-steam";
+pub const CLOSE_DESKTOP_FLAG: &str = "--close-desktop";
+/// How long a game's window has to be gone to count as closed.
+const GONE_FOR: Duration = Duration::from_secs(2);
 /// How long, and how often, the launcher redraws after coming back from a game.
 const REDRAW_FOR: Duration = Duration::from_secs(3);
 const REDRAW_EVERY: Duration = Duration::from_millis(100);
@@ -26,6 +32,8 @@ pub(super) struct Running {
     window: usize,
     shot: Option<RgbaImage>,
     since: Instant,
+    /// When the game was first seen gone.
+    gone_since: Option<Instant>,
 }
 
 impl App {
@@ -37,6 +45,7 @@ impl App {
             window: 0,
             shot: None,
             since: Instant::now(),
+            gone_since: None,
         });
     }
 
@@ -61,6 +70,67 @@ impl App {
         self.resume_open
             && self.running_alive()
             && self.running.as_ref().is_some_and(|r| r.window != front)
+    }
+
+    /// Puts the launcher on screen in place of a game, which is minimized and kept open.
+    pub(super) fn come_to_launcher(&mut self) {
+        self.show_launcher();
+        self.minimize_game();
+        self.canvas.window_mut().restore();
+        super::overlay::os::to_front();
+        self.focus_regained();
+        self.fit_screen();
+        self.keep_drawing();
+    }
+
+    /// Starts LiteGame again once a game has closed: what a full screen game does to the
+    /// window, the graphics device and the focus does not survive a fresh start. Returns
+    /// `false` if it could not, and this one carries on.
+    fn restart_after_game(&mut self) -> bool {
+        if !cfg!(windows) {
+            return false;
+        }
+        let Ok(exe) = std::env::current_exe() else {
+            return false;
+        };
+        let ours = [AFTER_GAME_FLAG, CLOSE_STEAM_FLAG, CLOSE_DESKTOP_FLAG];
+        let mut args: Vec<_> = std::env::args_os()
+            .skip(1)
+            .filter(|a| !ours.iter().any(|f| a == f))
+            .collect();
+        args.push(AFTER_GAME_FLAG.into());
+        if self.steam_launched && !self.steam_user {
+            args.push(CLOSE_STEAM_FLAG.into());
+        }
+        #[cfg(windows)]
+        if crate::platform::take_borrowed_shell() {
+            args.push(CLOSE_DESKTOP_FLAG.into());
+        }
+        // Only the program in front can hand the front to the one it starts.
+        super::overlay::os::to_front();
+        match std::process::Command::new(exe).args(args).spawn() {
+            Ok(_) => {
+                crate::buttons::note("game closed: restarting");
+                self.quit = true;
+                true
+            }
+            Err(e) => {
+                crate::buttons::note(&format!("restart failed: {e}"));
+                false
+            }
+        }
+    }
+
+    /// This is the fresh start after a game: no boot animation, the screen's own mode and
+    /// whatever the previous one still had to close.
+    pub fn after_game(&mut self, close_steam: bool, close_desktop: bool) {
+        self.quick_start = true;
+        self.steam_launched = close_steam;
+        self.restore_display();
+        if close_desktop {
+            self.send_control(Cmd::Console(true));
+        }
+        self.keep_drawing();
     }
 
     pub(super) fn running_minimized(&self) -> bool {
@@ -134,12 +204,7 @@ impl App {
         }
         self.rescue_seen = false;
         crate::buttons::note("nothing on screen: back to the launcher");
-        self.show_launcher();
-        self.canvas.window_mut().restore();
-        super::overlay::os::to_front();
-        self.focus_regained();
-        self.fit_screen();
-        self.keep_drawing();
+        self.come_to_launcher();
     }
 
     pub(super) fn resume_game(&mut self) {
@@ -193,7 +258,27 @@ impl App {
                     && r.since.elapsed() >= STARTING
             }
         });
-        if ended {
+        if !ended {
+            if let Some(r) = self.running.as_mut() {
+                r.gone_since = None;
+            }
+            return;
+        }
+        // A game may swap its window for another one: give it a moment before acting.
+        let Some(r) = self.running.as_mut() else {
+            return;
+        };
+        if r.gone_since.get_or_insert_with(Instant::now).elapsed() < GONE_FOR {
+            return;
+        }
+        if screen::front_game() == Some(true) {
+            r.window = 0;
+            r.gone_since = None;
+            return;
+        }
+        if self.restart_after_game() {
+            self.running = None;
+        } else {
             crate::buttons::note("game closed: tidying");
             self.send_control(Cmd::Tidy);
             self.sweep();
@@ -212,7 +297,7 @@ impl App {
     pub(super) fn running_wake(&self) -> Option<Instant> {
         self.running
             .as_ref()
-            .filter(|r| r.window != 0)
+            .filter(|r| r.window != 0 || r.gone_since.is_some())
             .map(|_| Instant::now() + CHECK)
     }
 

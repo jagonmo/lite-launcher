@@ -94,6 +94,13 @@ impl App {
                 // Ask the system which window is in front: a missed focus event must not
                 // open the panel behind the game.
                 Press::Menu if os::in_front().unwrap_or(self.focused) => self.toggle_panel(),
+                Press::Menu if crate::screen::exclusive_running() => {
+                    // Nothing can float over it: the launcher's own panel instead.
+                    self.remember_game(os::foreground());
+                    buttons::note("exclusive full screen: panel on the launcher");
+                    self.come_to_launcher();
+                    self.toggle_panel();
+                }
                 Press::Menu => self.open_child(),
                 // The ROG button goes to the launcher and, from there, back to the game.
                 Press::Home => {
@@ -110,15 +117,7 @@ impl App {
                     }
                     self.remember_game(os::foreground());
                     buttons::note("launcher shown");
-                    self.show_launcher();
-                    self.minimize_game();
-                    self.keep_drawing();
-                    self.canvas.window_mut().restore();
-                    os::to_front();
-                    self.fit_screen();
-                    // Windows does not always report the focus after an exclusive full
-                    // screen game, and without it nothing is drawn: a black screen.
-                    self.focus_regained();
+                    self.come_to_launcher();
                     buttons::note(&format!("front now: {}", crate::screen::front_name()));
                 }
             }
@@ -186,12 +185,7 @@ impl App {
         }
         buttons::note("game minimized: panel moves to the launcher");
         self.close_child();
-        self.show_launcher();
-        self.canvas.window_mut().restore();
-        os::to_front();
-        self.focus_regained();
-        self.fit_screen();
-        self.keep_drawing();
+        self.come_to_launcher();
         self.toggle_panel();
     }
 
