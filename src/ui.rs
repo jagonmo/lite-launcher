@@ -294,6 +294,21 @@ impl Lay {
 
 // ------------------------------------------------------------------ app
 
+const BATTERY_EVERY: Duration = Duration::from_secs(3);
+
+/// The horizontal span (0 to 1) of the charging bolt at height `t` (0 to 1).
+fn bolt_row(t: f32) -> (f32, f32) {
+    if t < 0.55 {
+        // Upper stroke: slants to the left and widens into the middle bar.
+        let right = if t < 0.4 { 0.9 - 0.5 * t } else { 1.0 };
+        ((0.55 - t).max(0.0), right)
+    } else {
+        // Lower stroke: narrows down to the tip.
+        let k = (t - 0.55) / 0.45;
+        (0.35 - 0.2 * k, 0.8 - 0.62 * k)
+    }
+}
+
 /// Row keys that are not platforms (their titles come from the UI strings).
 const ROW_MORE_FAVORITES: &str = "\u{1}more-favorites";
 const ROW_RECENT: &str = "\u{1}recent";
@@ -518,6 +533,9 @@ pub struct App {
     battery_at: Instant,
     /// Redraw until then, after coming back from a game.
     redraw_until: Option<Instant>,
+    /// Next look for a black screen left by a game, and whether the last one saw it.
+    rescue_at: Instant,
+    rescue_seen: bool,
     /// Window and screen size of the last attempt to fit the window.
     fitted: Option<((u32, u32), (u32, u32))>,
     /// LiteLauncher started Steam to launch a game (so it may close it afterwards).
@@ -666,6 +684,8 @@ impl App {
             store_run: Vec::new(),
             battery_at: Instant::now(),
             redraw_until: None,
+            rescue_at: Instant::now(),
+            rescue_seen: false,
             fitted: None,
             steam_launched: false,
             steam_user: false,
@@ -840,6 +860,7 @@ impl App {
                 .into_iter()
                 .chain(self.splash_wake())
                 .chain(self.redraw_wake())
+                .chain(self.rescue_wake())
                 .chain(self.tidy_at)
                 .chain(self.volume_wake())
                 .min();
@@ -856,6 +877,7 @@ impl App {
             .chain(self.overlay_wake())
             .chain(self.running_wake())
             .chain(self.redraw_wake())
+            .chain(self.battery.map(|_| self.battery_at))
             .chain(self.tidy_at)
             .chain(self.volume_wake())
             .min()
@@ -1771,6 +1793,8 @@ impl App {
 
     /// Collects what the threads finished loading and the network state.
     pub fn poll_background(&mut self) {
+        self.poll_battery();
+        self.rescue_black_screen();
         self.poll_buttons();
         self.poll_controls();
         self.poll_wifi();
@@ -2014,6 +2038,7 @@ impl App {
         self.draw_text(&pct, 28.0 * sc, false, None, x, cy - th / 2.0, WHITE, p);
         let (bw, bh) = (52.0 * sc, 26.0 * sc);
         x -= bw + 14.0 * sc;
+        let body = x;
         let rk = self.shape(format!("batt:{bw:.0}"), || {
             gfx::round_ring(bw as u32, bh as u32, 6.0 * sc, 3.0 * sc)
         });
@@ -2044,6 +2069,24 @@ impl App {
             col,
             p,
         );
+        if b.charging {
+            // A lightning bolt beside the battery.
+            let (w, h) = (16.0 * sc, 30.0 * sc);
+            x = body - w - 8.0 * sc;
+            let rows = h.round().max(2.0) as u32;
+            for row in 0..rows {
+                let (from, to) = bolt_row(row as f32 / (rows - 1) as f32);
+                fill(
+                    &mut self.canvas,
+                    x + from * w,
+                    cy - h / 2.0 + row as f32 * h / rows as f32,
+                    (to - from) * w,
+                    (h / rows as f32).ceil(),
+                    (110, 220, 140),
+                    p,
+                );
+            }
+        }
         x
     }
 
@@ -3012,6 +3055,14 @@ fn platform_label(p: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bolt_rows_stay_inside() {
+        for i in 0..=30 {
+            let (from, to) = bolt_row(i as f32 / 30.0);
+            assert!(from >= 0.0 && to <= 1.0 && from < to, "row {i}");
+        }
+    }
 
     #[test]
     fn layout_fits_common_screens() {
