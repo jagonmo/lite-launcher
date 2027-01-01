@@ -186,7 +186,8 @@ impl App {
 
     /// The panel process has nothing left to show.
     pub fn overlay_done(&self) -> bool {
-        self.overlay.is_some() && self.panel.is_none()
+        (self.overlay.is_some() && self.panel.is_none())
+            || (self.popup_only.is_some() && self.volume_popup.is_none())
     }
 
     /// A button, stick or touch reached us.
@@ -204,12 +205,12 @@ impl App {
 
     /// Whether this is the panel process: losing or gaining the focus changes nothing.
     pub(super) fn overlay_open(&self) -> bool {
-        self.overlay.is_some()
+        self.overlay.is_some() || self.popup_only.is_some()
     }
 }
 
 #[cfg(windows)]
-mod os {
+pub(super) mod os {
     use std::ffi::c_void;
     use std::ptr::null_mut;
     use windows_sys::Win32::Foundation::RECT;
@@ -343,7 +344,7 @@ mod os {
 }
 
 #[cfg(not(windows))]
-mod os {
+pub(super) mod os {
     pub fn foreground() -> usize {
         0
     }

@@ -88,7 +88,8 @@ installed, reacts to the same buttons. Button presses, what the panel window did
 are kept in `buttons.log` next to `games.json`. With **Developer mode** on, the panel has a Debug
 page that shows the latest lines and can clear them, so one photo is enough to report a problem.
 
-Without the desktop, LiteGame handles the volume buttons itself. In console mode, what it closed is
+Without the desktop, LiteGame handles the volume buttons itself, and shows the level for a moment at
+the bottom of the screen, also over a game. In console mode, what it closed is
 closed again after each game, in case it came back.
 
 LiteGame starts in console mode when full screen: it closes the Windows desktop, Game Bar, the

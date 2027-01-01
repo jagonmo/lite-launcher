@@ -9,6 +9,8 @@ use std::sync::mpsc::{Receiver, Sender};
 pub struct State {
     pub volume: Option<u8>,
     pub muted: bool,
+    /// Counts volume buttons handled here, to show the level for each.
+    pub volume_presses: u32,
     pub brightness: Option<u8>,
     pub wifi: Option<bool>,
     pub bt: Option<bool>,
@@ -248,6 +250,7 @@ fn worker(rx: Receiver<Cmd>, own: Sender<Cmd>, send: impl Fn(State) -> bool) {
                         os.set_volume(v);
                         os.set_mute(mute);
                         (st.volume, st.muted) = (Some(v), mute);
+                        st.volume_presses = st.volume_presses.wrapping_add(1);
                         send(st.clone());
                     }
                 }

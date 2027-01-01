@@ -31,6 +31,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use overlay::{window_rect as overlay_rect, FLAG as OVERLAY_FLAG};
+pub use volume::{window_rect as volume_rect, FLAG as VOLUME_FLAG};
 mod bt_view;
 mod effects;
 mod file_browser;
@@ -42,6 +43,7 @@ mod running;
 mod settings_view;
 mod splash;
 mod touch;
+mod volume;
 mod wifi_view;
 
 pub type Rgb = (u8, u8, u8);
@@ -461,6 +463,12 @@ pub struct App {
     overlay: Option<overlay::Overlay>,
     /// The panel shown over a game, while there is one.
     child: Option<overlay::Child>,
+    /// The volume level on screen, and the process that shows it over games.
+    volume_popup: Option<volume::Popup>,
+    volume_child: Option<std::process::Child>,
+    /// Set in that process (its scale), with the levels the launcher sends.
+    popup_only: Option<f32>,
+    popup_ch: volume::Channel,
     /// The game launched last, while it may still be open, and whether its card is shown.
     running: Option<running::Running>,
     resume_open: bool,
@@ -616,6 +624,10 @@ impl App {
             sound_played: false,
             splash: None,
             overlay: None,
+            volume_popup: None,
+            volume_child: None,
+            popup_only: None,
+            popup_ch: std::sync::mpsc::channel(),
             child: None,
             running: None,
             resume_open: false,
@@ -819,6 +831,7 @@ impl App {
                 .into_iter()
                 .chain(self.splash_wake())
                 .chain(self.tidy_at)
+                .chain(self.volume_wake())
                 .min();
         }
         let wall = self
@@ -833,6 +846,7 @@ impl App {
             .chain(self.overlay_wake())
             .chain(self.running_wake())
             .chain(self.tidy_at)
+            .chain(self.volume_wake())
             .min()
     }
 
@@ -1724,6 +1738,7 @@ impl App {
         self.poll_bt();
         self.poll_metrics();
         self.poll_splash();
+        self.poll_volume();
         self.close_idle_audio();
         self.poll_running();
         if self.focused && self.retry_at.is_some_and(|t| t <= Instant::now()) {
@@ -2187,6 +2202,14 @@ impl App {
         self.hits.clear();
 
         let mut l = self.lay();
+        if self.popup_only.is_some() {
+            self.canvas
+                .set_draw_color(sdl2::pixels::Color::RGB(BG.0, BG.1, BG.2));
+            self.canvas.clear();
+            self.draw_volume(&l);
+            self.canvas.present();
+            return;
+        }
         if let Some(o) = &self.overlay {
             // Over a game there is only the panel, sized as on the full screen.
             l.sc = o.sc;
@@ -2379,6 +2402,7 @@ impl App {
         }
         self.draw_resume(&l);
         self.draw_splash(&l);
+        self.draw_volume(&l);
         self.canvas.present();
     }
 

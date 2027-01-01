@@ -177,6 +177,7 @@ impl App {
             charging: false,
         });
         self.controls = State {
+            volume_presses: 0,
             volume: Some(65),
             muted: false,
             brightness: Some(40),
@@ -256,7 +257,11 @@ impl App {
     pub(super) fn poll_controls(&mut self) {
         while let Ok(st) = self.control_ch.1.try_recv() {
             self.dirty |= self.controls != st;
+            let pressed = st.volume_presses != self.controls.volume_presses;
             self.controls = st;
+            if let (true, Some(v)) = (pressed, self.controls.volume) {
+                self.show_volume(v, self.controls.muted);
+            }
         }
     }
 
