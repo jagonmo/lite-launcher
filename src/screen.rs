@@ -43,6 +43,10 @@ mod os {
     pub fn front_game() -> Option<bool> {
         None
     }
+    pub fn front_name() -> String {
+        String::new()
+    }
+    pub fn hide_minimized() {}
     pub fn capture() -> Option<RgbaImage> {
         None
     }
@@ -64,9 +68,10 @@ mod os {
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-        IsWindow, IsWindowVisible, SetForegroundWindow, ShowWindowAsync, SM_CXSCREEN, SM_CYSCREEN,
-        SW_RESTORE,
+        ArrangeIconicWindows, GetDesktopWindow, GetForegroundWindow, GetSystemMetrics,
+        GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+        SetForegroundWindow, ShowWindowAsync, SystemParametersInfoW, ARW_HIDE, MINIMIZEDMETRICS,
+        SM_CXSCREEN, SM_CYSCREEN, SPI_SETMINIMIZEDMETRICS, SW_RESTORE,
     };
 
     pub fn is_ours(window: usize) -> bool {
@@ -113,6 +118,37 @@ mod os {
                     && r.right >= GetSystemMetrics(SM_CXSCREEN)
                     && r.bottom >= GetSystemMetrics(SM_CYSCREEN),
             )
+        }
+    }
+
+    /// The file name of the program whose window is in front.
+    pub fn front_name() -> String {
+        let mut process = 0;
+        // SAFETY: a null or stale window leaves `process` at zero.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
+        let path = program(process);
+        path.rsplit('\\').next().unwrap_or_default().to_string()
+    }
+
+    /// Without the desktop there is no taskbar, and Windows leaves a minimized game as a
+    /// small title bar over the screen; this keeps those out of sight.
+    pub fn hide_minimized() {
+        let mut m = MINIMIZEDMETRICS {
+            cbSize: std::mem::size_of::<MINIMIZEDMETRICS>() as u32,
+            iWidth: 160,
+            iHorzGap: 0,
+            iVertGap: 0,
+            iArrange: ARW_HIDE as i32,
+        };
+        // SAFETY: the structure has its size set; the change is not saved to the profile.
+        unsafe {
+            SystemParametersInfoW(
+                SPI_SETMINIMIZEDMETRICS,
+                m.cbSize,
+                std::ptr::from_mut(&mut m).cast(),
+                0,
+            );
+            ArrangeIconicWindows(GetDesktopWindow());
         }
     }
 
@@ -203,7 +239,7 @@ mod os {
     }
 }
 
-pub use os::{alive, capture, front_game, is_ours, switch_to};
+pub use os::{alive, capture, front_game, front_name, hide_minimized, is_ours, switch_to};
 
 #[cfg(test)]
 mod tests {

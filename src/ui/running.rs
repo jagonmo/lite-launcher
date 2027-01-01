@@ -60,6 +60,7 @@ impl App {
         if self.display_changed.take().is_some() {
             self.restore_display();
         }
+        screen::hide_minimized();
         self.screen = Screen::Home;
         self.resume_open = self.running_alive();
         self.dirty = true;

@@ -44,6 +44,22 @@ fn press(code: u8) -> Option<Press> {
     }
 }
 
+/// The last `count` lines of `buttons.log`, oldest first, for the panel's diagnostics.
+pub fn recent(count: usize) -> Vec<String> {
+    let path = crate::platform::config_dir_in_use().join("buttons.log");
+    tail(&std::fs::read_to_string(path).unwrap_or_default(), count)
+}
+
+/// Empties the log, so the next attempt is all there is to see.
+pub fn clear() {
+    let _ = std::fs::remove_file(crate::platform::config_dir_in_use().join("buttons.log"));
+}
+
+fn tail(text: &str, count: usize) -> Vec<String> {
+    let skip = text.lines().count().saturating_sub(count);
+    text.lines().skip(skip).map(str::to_string).collect()
+}
+
 /// Adds a line to `buttons.log`, which stays small.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn note(line: &str) {
@@ -58,7 +74,7 @@ pub fn note(line: &str) {
         .append(true)
         .open(path)
     {
-        let _ = writeln!(f, "{line}");
+        let _ = writeln!(f, "{} {line}", chrono::Local::now().format("%H:%M:%S"));
     }
 }
 
@@ -68,14 +84,14 @@ pub fn spawn(tx: Sender<Press>, wake: impl Fn() + Send + Sync + 'static) {
     std::thread::spawn(move || {
         let devices = os::open_all();
         DEVICES.store(devices.len(), Ordering::Relaxed);
-        note(&format!("listening to {} ASUS interfaces", devices.len()));
+        note(&format!("ASUS interfaces: {}", devices.len()));
         for device in devices {
             let (tx, wake) = (tx.clone(), wake.clone());
             std::thread::spawn(move || {
                 os::read(device, |report| {
                     let Some(c) = code(report) else { return true };
                     LAST.store(c, Ordering::Relaxed);
-                    note(&format!("button code {c}"));
+                    note(&format!("button {c}"));
                     match press(c) {
                         Some(p) => tx.send(p).map(|()| wake()).is_ok(),
                         None => true,
@@ -259,6 +275,12 @@ mod os {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn last_lines() {
+        assert_eq!(tail("a\nb\nc\n", 2), ["b", "c"]);
+        assert_eq!(tail("a\n", 5), ["a"]);
+    }
 
     #[test]
     fn button_reports() {

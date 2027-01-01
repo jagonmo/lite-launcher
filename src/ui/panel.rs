@@ -24,10 +24,11 @@ enum Row {
     Console,
     Power,
     Reference,
+    ClearLog,
 }
 
 /// The panel's pages, changed with the shoulder buttons.
-const TABS: [&[Row]; 3] = [
+const TABS: [&[Row]; 4] = [
     &[
         Row::Volume,
         Row::Output,
@@ -37,7 +38,21 @@ const TABS: [&[Row]; 3] = [
     ],
     &[Row::Performance, Row::Resolution, Row::Refresh],
     &[Row::Console, Row::Power, Row::Reference],
+    // Only in developer mode.
+    &[Row::ClearLog],
 ];
+const SYSTEM_TAB: usize = 2;
+const DEBUG_TAB: usize = 3;
+/// Log lines on the Debug page: as many as read well in one photo.
+const LOG_LINES: usize = 16;
+
+fn tab_count(dev_mode: bool) -> usize {
+    if dev_mode {
+        TABS.len()
+    } else {
+        DEBUG_TAB
+    }
+}
 
 /// What the power row can do, chosen with left and right.
 const POWER: [Cmd; 3] = [Cmd::Sleep, Cmd::Restart, Cmd::Shutdown];
@@ -58,6 +73,8 @@ pub(super) struct Panel {
     sampled: Instant,
     /// When the volume was last asked for.
     heard: Instant,
+    /// The last lines of `buttons.log`, read when the Debug page is shown.
+    log: Vec<String>,
 }
 
 const SAMPLE_EVERY: Duration = Duration::from_secs(2);
@@ -80,6 +97,7 @@ impl Panel {
             cpu: None,
             cpu_before: metrics::cpu_times(),
             reference: metrics::load(&reference_file()),
+            log: Vec::new(),
             sampled: Instant::now(),
             heard: Instant::now(),
         }
@@ -421,7 +439,7 @@ impl App {
     /// Shoulder buttons: the previous or next page.
     pub fn panel_tab(&mut self, forward: bool) {
         if let Some(p) = self.panel.as_ref() {
-            let tab = cycle(p.tab, TABS.len(), forward);
+            let tab = cycle(p.tab, tab_count(self.settings.dev_mode), forward);
             let before = self.snapshot();
             self.show_tab(tab);
             self.feedback(before);
@@ -432,8 +450,12 @@ impl App {
         if self.wifi.is_some() || self.bt.is_some() {
             return;
         }
+        let last = tab_count(self.settings.dev_mode) - 1;
         if let Some(p) = self.panel.as_mut() {
-            p.tab = tab.min(TABS.len() - 1);
+            p.tab = tab.min(last);
+            if p.tab == DEBUG_TAB {
+                p.log = crate::buttons::recent(LOG_LINES);
+            }
             p.sel = 0;
             p.armed = false;
             self.dirty = true;
@@ -452,6 +474,10 @@ impl App {
         let armed = std::mem::replace(&mut p.armed, false);
         self.dirty = true;
         match row {
+            Row::ClearLog => {
+                crate::buttons::clear();
+                p.log.clear();
+            }
             Row::Volume => {
                 if self.controls.volume.is_some() {
                     self.controls.muted = !self.controls.muted;
@@ -672,6 +698,7 @@ impl App {
                 Row::Console => (s.desktop_mode, None),
                 Row::Power => (s.power, None),
                 Row::Reference => (s.save_reference, None),
+                Row::ClearLog => (s.clear_log, None),
             };
             let (_, th) = self.text_size(label, 30.0 * sc, true);
             let ty = y + (rh - th) / 2.0;
@@ -760,15 +787,18 @@ impl App {
             self.hits.push((Hit::PanelRow(i), (rx, y, rw, rh)));
             y += rh + 4.0 * sc;
         }
-        if tab == TABS.len() - 1 {
+        if tab == SYSTEM_TAB {
             self.draw_metrics(x0 + pad, y + 8.0 * sc, sc);
+        } else if tab == DEBUG_TAB {
+            self.draw_log(x0 + pad, y + 12.0 * sc, w - 2.0 * pad, sc);
         }
     }
 
     /// The page names between the two shoulder buttons that change them.
     fn draw_tabs(&mut self, tab: usize, x: f32, y: f32, w: f32, sc: f32) {
         let s = self.s;
-        let names = [s.tab_general, s.tab_games, s.tab_system];
+        let names = [s.tab_general, s.tab_games, s.tab_system, s.tab_debug];
+        let names = &names[..tab_count(self.settings.dev_mode)];
         let (h, side) = (52.0 * sc, 56.0 * sc);
         let each = (w - 2.0 * side) / names.len() as f32;
         for (label, at) in [("LB", x), ("RB", x + w - side)] {
@@ -776,7 +806,7 @@ impl App {
             let (tx, ty) = (at + (side - tw) / 2.0, y + (h - th) / 2.0);
             self.draw_text(label, 22.0 * sc, true, None, tx, ty, SOFT, 1.0);
         }
-        for (i, name) in names.into_iter().enumerate() {
+        for (i, &name) in names.iter().enumerate() {
             let tx = x + side + each * i as f32;
             if i == tab {
                 self.highlight(tx.round(), y, each.round(), h, sc);
@@ -827,15 +857,29 @@ impl App {
             None => s.no_reference.to_string(),
         };
         self.draw_text(&line, 22.0 * sc, false, None, x, y + 36.0 * sc, SOFT, 1.0);
+    }
+
+    /// The buttons seen and the latest log lines.
+    fn draw_log(&mut self, x: f32, y: f32, w: f32, sc: f32) {
+        let s = self.s;
+        let mut lines = self.panel.as_ref().map_or(Vec::new(), |p| p.log.clone());
+        // The panel over a game is another process, which does not listen to the buttons.
         if self.overlay.is_none() {
             let (devices, last) = crate::buttons::seen();
-            let line = format!(
-                "{}: {devices} · {}: {}",
-                s.asus_buttons,
-                s.last_code,
-                last.map_or("—".into(), |c| c.to_string())
+            lines.insert(
+                0,
+                format!(
+                    "{}: {devices} · {}: {}",
+                    s.asus_buttons,
+                    s.last_code,
+                    last.map_or("—".into(), |c| c.to_string())
+                ),
             );
-            self.draw_text(&line, 22.0 * sc, false, None, x, y + 72.0 * sc, SOFT, 1.0);
+        }
+        for (i, line) in lines.iter().enumerate() {
+            let line = self.fit(line, 21.0 * sc, w);
+            let y = y + 32.0 * sc * i as f32;
+            self.draw_text(&line, 21.0 * sc, false, None, x, y, WHITE, 1.0);
         }
     }
 }
