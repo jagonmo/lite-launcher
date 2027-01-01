@@ -109,6 +109,7 @@ impl App {
         if ended {
             crate::buttons::note("game closed: tidying");
             self.send_control(Cmd::Tidy);
+            self.sweep();
             self.running = None;
             self.resume_open = false;
             self.arts.remove(SHOT);

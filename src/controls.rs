@@ -94,6 +94,8 @@ pub enum Cmd {
     Console(bool),
     /// A game closed: in console mode, close again what may have come back.
     Tidy,
+    /// Close every program a game does not need (console mode only).
+    Sweep,
     /// A volume button, pressed while there is no desktop to handle it.
     #[cfg_attr(not(windows), allow(dead_code))]
     VolumeKey(VolumeKey),
@@ -243,6 +245,7 @@ fn worker(rx: Receiver<Cmd>, own: Sender<Cmd>, send: impl Fn(State) -> bool) {
                     send(st.clone());
                 }
                 Cmd::Tidy => os.tidy(),
+                Cmd::Sweep => os.sweep(),
                 Cmd::VolumeKey(key) => {
                     os.read_volume(&mut st);
                     if let Some(v) = st.volume {
@@ -744,6 +747,13 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
             unsafe { ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) };
         }
 
+        pub fn sweep(&mut self) {
+            // SAFETY: only returns a window handle, null when no desktop shell runs.
+            if unsafe { GetShellWindow() }.is_null() {
+                crate::clean::sweep();
+            }
+        }
+
         /// Only without a desktop, so that choosing desktop mode is respected.
         pub fn tidy(&mut self) {
             // SAFETY: only returns a window handle, null when no desktop shell runs.
@@ -904,6 +914,7 @@ mod os {
         pub fn reset_display(&mut self) {}
         pub fn set_console(&mut self, _: bool) {}
         pub fn tidy(&mut self) {}
+        pub fn sweep(&mut self) {}
         pub fn set_output(&mut self, _: &str) {}
         pub fn set_volume(&mut self, _: u8) {}
         pub fn set_mute(&mut self, _: bool) {}

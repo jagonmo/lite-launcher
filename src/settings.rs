@@ -57,6 +57,8 @@ pub struct Settings {
     pub close_steam: bool,
     /// Windows: close the desktop (Explorer and Game Bar) when starting full screen.
     pub console_on_start: bool,
+    /// Closes unneeded programs at start and after each game, in console mode.
+    pub auto_clean: bool,
     /// Windows: screen size and refresh rate while a game runs; `None` changes nothing.
     pub game_resolution: Option<(u32, u32)>,
     pub game_refresh: Option<u32>,
@@ -81,6 +83,7 @@ impl Default for Settings {
             accent_sync: false,
             close_steam: true,
             console_on_start: true,
+            auto_clean: true,
             game_resolution: None,
             game_refresh: None,
             performance: None,
@@ -103,6 +106,7 @@ fn to_json(s: &Settings) -> Value {
         "accent_sync": s.accent_sync,
         "close_steam": s.close_steam,
         "console_mode": s.console_on_start,
+        "auto_clean": s.auto_clean,
         "game_resolution": s.game_resolution.map(|(w, h)| format!("{w}x{h}")),
         "game_refresh": s.game_refresh,
         "performance": s.performance.map(crate::asus::Mode::name),
@@ -140,6 +144,7 @@ pub fn parse(text: &str) -> Settings {
         accent_sync: b("accent_sync", d.accent_sync),
         close_steam: b("close_steam", d.close_steam),
         console_on_start: b("console_mode", d.console_on_start),
+        auto_clean: b("auto_clean", d.auto_clean),
         game_resolution: v
             .get("game_resolution")
             .and_then(Value::as_str)

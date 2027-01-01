@@ -166,6 +166,14 @@ impl App {
         }
         if self.settings.console_on_start {
             self.send_control(Cmd::Console(true));
+            self.sweep();
+        }
+    }
+
+    /// Closes what a game does not need, if wanted.
+    pub(super) fn sweep(&mut self) {
+        if self.settings.auto_clean {
+            self.send_control(Cmd::Sweep);
         }
     }
 
