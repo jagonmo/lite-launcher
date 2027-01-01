@@ -69,7 +69,6 @@ mod sys {
     const SERVICES_CHILL: usize = 4;
     const SERVICES_FRTC: usize = 9;
     const IS_SUPPORTED: usize = 3;
-    const IS_ENABLED: usize = 4;
     const FRTC_ENABLE: usize = 7;
     const FRTC_SET: usize = 8;
     const CHILL_GET_MIN: usize = 6;
