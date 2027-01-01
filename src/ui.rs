@@ -514,6 +514,8 @@ pub struct App {
     pub screen: Screen,
     stores: Vec<Store>,
     store_run: Vec<bool>,
+    /// When the battery is read again, to show the charger soon after it is plugged in.
+    battery_at: Instant,
     /// Redraw until then, after coming back from a game.
     redraw_until: Option<Instant>,
     /// Window and screen size of the last attempt to fit the window.
@@ -662,6 +664,7 @@ impl App {
             screen: Screen::Home,
             stores: Vec::new(),
             store_run: Vec::new(),
+            battery_at: Instant::now(),
             redraw_until: None,
             fitted: None,
             steam_launched: false,
@@ -1888,6 +1891,18 @@ impl App {
             if l.fallback {
                 self.fallback.insert(l.key);
             }
+        }
+    }
+
+    fn poll_battery(&mut self) {
+        if !self.focused || self.battery_at > Instant::now() {
+            return;
+        }
+        self.battery_at = Instant::now() + BATTERY_EVERY;
+        let battery = status::battery();
+        if battery != self.battery {
+            self.battery = battery;
+            self.dirty = true;
         }
     }
 
