@@ -470,6 +470,8 @@ pub struct App {
     ),
     /// When the screen was switched for a game, until it is restored.
     display_changed: Option<Instant>,
+    /// When to clear minimized windows off the screen.
+    tidy_at: Option<Instant>,
     /// The startup animation reached its end.
     boot_done: bool,
     audio: Option<sdl2::AudioSubsystem>,
@@ -619,6 +621,7 @@ impl App {
             resume_open: false,
             button_ch: std::sync::mpsc::channel(),
             display_changed: None,
+            tidy_at: None,
             boot_done: false,
             audio,
             playing: None,
@@ -815,6 +818,7 @@ impl App {
                 .map(|t| t + RELEASE_DELAY)
                 .into_iter()
                 .chain(self.splash_wake())
+                .chain(self.tidy_at)
                 .min();
         }
         let wall = self
@@ -828,6 +832,7 @@ impl App {
             .chain(self.audio_wake())
             .chain(self.overlay_wake())
             .chain(self.running_wake())
+            .chain(self.tidy_at)
             .min()
     }
 
@@ -1679,6 +1684,9 @@ impl App {
         }
         self.dirty = true;
         self.game_over();
+        if self.running.is_some() {
+            self.tidy_soon();
+        }
         self.maybe_close_steam();
     }
 

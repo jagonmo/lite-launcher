@@ -47,6 +47,9 @@ mod os {
         String::new()
     }
     pub fn hide_minimized() {}
+    pub fn tuck_away() -> Vec<String> {
+        Vec::new()
+    }
     pub fn capture() -> Option<RgbaImage> {
         None
     }
@@ -68,10 +71,12 @@ mod os {
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        ArrangeIconicWindows, GetDesktopWindow, GetForegroundWindow, GetSystemMetrics,
-        GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-        SetForegroundWindow, ShowWindowAsync, SystemParametersInfoW, ARW_HIDE, MINIMIZEDMETRICS,
-        SM_CXSCREEN, SM_CYSCREEN, SPI_SETMINIMIZEDMETRICS, SW_RESTORE,
+        ArrangeIconicWindows, FindWindowExW, GetClassNameW, GetDesktopWindow, GetForegroundWindow,
+        GetSystemMetrics, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        IsWindow, IsWindowVisible, SetForegroundWindow, SetWindowPlacement, ShowWindowAsync,
+        SystemParametersInfoW, ARW_HIDE, MINIMIZEDMETRICS, SM_CXSCREEN, SM_CYSCREEN,
+        SPI_SETMINIMIZEDMETRICS, SW_RESTORE, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT,
+        WPF_ASYNCWINDOWPLACEMENT, WPF_SETMINPOSITION,
     };
 
     pub fn is_ours(window: usize) -> bool {
@@ -149,6 +154,73 @@ mod os {
                 0,
             );
             ArrangeIconicWindows(GetDesktopWindow());
+        }
+    }
+
+    /// Moves other programs' minimized windows off the screen, and describes the windows
+    /// that were there (for the log).
+    pub fn tuck_away() -> Vec<String> {
+        let mut seen = Vec::new();
+        let mut at = null_mut();
+        loop {
+            // SAFETY: walks the top-level windows; no pointers are dereferenced.
+            at = unsafe { FindWindowExW(null_mut(), at, std::ptr::null(), std::ptr::null()) };
+            if at.is_null() {
+                return seen;
+            }
+            if !alive(at as usize) || is_ours(at as usize) {
+                continue;
+            }
+            let mut r = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            let mut process = 0;
+            let mut class = [0u16; 64];
+            // SAFETY: valid buffers of the sizes passed; stale handles make the calls fail.
+            let (minimized, len) = unsafe {
+                GetWindowRect(at, &mut r);
+                GetWindowThreadProcessId(at, &mut process);
+                let len = GetClassNameW(at, class.as_mut_ptr(), class.len() as i32);
+                (IsIconic(at) != 0, len)
+            };
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            // Nothing to see: empty, or already off the screen.
+            if w <= 1 || h <= 1 || r.right <= 0 || r.bottom <= 0 {
+                continue;
+            }
+            let moved = match minimized {
+                true if move_off_screen(at) => " min, moved",
+                true => " min, not moved",
+                false => "",
+            };
+            let path = program(process);
+            seen.push(format!(
+                "win {} {} {w}x{h}@{},{}{moved}",
+                path.rsplit('\\').next().unwrap_or_default(),
+                String::from_utf16_lossy(&class[..len.max(0) as usize]),
+                r.left,
+                r.top,
+            ));
+        }
+    }
+
+    /// Changes where a minimized window sits; fails for programs run as administrator.
+    fn move_off_screen(window: *mut c_void) -> bool {
+        // SAFETY: the structure has its size set; stale handles make the calls fail.
+        unsafe {
+            let mut p: WINDOWPLACEMENT = std::mem::zeroed();
+            p.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+            if GetWindowPlacement(window, &mut p) == 0 {
+                return false;
+            }
+            p.flags |= WPF_SETMINPOSITION | WPF_ASYNCWINDOWPLACEMENT;
+            p.showCmd = SW_SHOWMINNOACTIVE as u32;
+            p.ptMinPosition.x = -32000;
+            p.ptMinPosition.y = -32000;
+            SetWindowPlacement(window, &p) != 0
         }
     }
 
@@ -239,7 +311,9 @@ mod os {
     }
 }
 
-pub use os::{alive, capture, front_game, front_name, hide_minimized, is_ours, switch_to};
+pub use os::{
+    alive, capture, front_game, front_name, hide_minimized, is_ours, switch_to, tuck_away,
+};
 
 #[cfg(test)]
 mod tests {
