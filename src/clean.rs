@@ -13,6 +13,9 @@ const NOT_NEEDED: [&str; 6] = [
     "widgetservice.exe",
 ];
 
+/// Programs that get us onto the screen: AnyFSE makes LiteGame the home app of Xbox mode.
+const NEEDED_PROGRAMS: [&str; 2] = ["anyfse.exe", "anyfse.service.exe"];
+
 /// Folders (anywhere in the path) of what a game may need.
 const NEEDED_FOLDERS: [&str; 21] = [
     r"\amazon games\",
@@ -57,7 +60,7 @@ fn file_name(path: &str) -> &str {
 fn closes(path: &str, keep: &Keep) -> bool {
     let name = file_name(path);
     // A path that cannot be read belongs to something protected.
-    if path.is_empty() || keep.names.iter().any(|n| n == name) {
+    if path.is_empty() || NEEDED_PROGRAMS.contains(&name) || keep.names.iter().any(|n| n == name) {
         return false;
     }
     if NOT_NEEDED.contains(&name) {
@@ -208,6 +211,7 @@ mod tests {
             r"c:\program files (x86)\easyanticheat_eos\service.exe",
             r"d:\emu\moonlight\moonlight.exe",
             r"c:\tools\rtss.exe",
+            r"c:\program files\anyfse\anyfse.exe",
         ] {
             assert!(!closes(path, &keep()), "{path}");
         }
