@@ -322,7 +322,7 @@ mod os {
 }
 
 pub use os::{
-    alive, capture, front_game, front_name, hide_minimized, is_ours, switch_to, tuck_away,
+    alive, capture, front_game, front_name, hide_minimized, is_ours, minimize, switch_to, tuck_away,
 };
 
 #[cfg(test)]
