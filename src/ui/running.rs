@@ -7,6 +7,8 @@ use crate::screen;
 const CHECK: Duration = Duration::from_secs(2);
 /// A return later than this without the ROG button means the game has ended.
 const STARTING: Duration = Duration::from_secs(15);
+/// A game takes a moment to minimize itself after the launcher comes up.
+const TIDY_AFTER: Duration = Duration::from_secs(1);
 /// Key of the picture among the textures.
 const SHOT: &str = "running:shot";
 
@@ -61,12 +63,19 @@ impl App {
             self.restore_display();
         }
         screen::hide_minimized();
+        self.tidy_soon();
         self.screen = Screen::Home;
         self.resume_open = self.running_alive();
         self.dirty = true;
     }
 
+    /// Clears minimized windows off the screen in a moment.
+    pub(super) fn tidy_soon(&mut self) {
+        self.tidy_at = Some(Instant::now() + TIDY_AFTER);
+    }
+
     pub(super) fn resume_game(&mut self) {
+        self.tidy_at = None;
         self.resume_open = false;
         let Some(window) = self.running.as_ref().map(|r| r.window) else {
             return;
@@ -80,6 +89,12 @@ impl App {
 
     /// Forgets a game that has closed.
     pub(super) fn poll_running(&mut self) {
+        if self.tidy_at.is_some_and(|t| t <= Instant::now()) {
+            self.tidy_at = None;
+            for line in screen::tuck_away().iter().take(6) {
+                crate::buttons::note(line);
+            }
+        }
         let ended = self.running.as_ref().is_some_and(|r| {
             if r.window != 0 {
                 !screen::alive(r.window)
