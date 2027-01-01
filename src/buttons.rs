@@ -49,8 +49,9 @@ fn press(code: u8) -> Option<Press> {
 pub fn note(line: &str) {
     use std::io::Write;
     let path = crate::platform::config_dir_in_use().join("buttons.log");
+    // Start over when full, so the latest lines are always there.
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 4096) {
-        return;
+        let _ = std::fs::remove_file(&path);
     }
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)

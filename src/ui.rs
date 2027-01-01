@@ -812,6 +812,7 @@ impl App {
             .chain(self.splash_wake())
             .chain(self.retry_at)
             .chain(self.audio_wake())
+            .chain(self.overlay_wake())
             .min()
     }
 
