@@ -1684,6 +1684,10 @@ impl App {
     /// A game that changed the resolution can leave the full-screen window at its size,
     /// drawn in a corner of the screen. Fits it to the screen again.
     pub fn fit_screen(&mut self) {
+        // A game starting changes the mode itself: toggling full screen then would flicker.
+        if self.splash.is_some() {
+            return;
+        }
         let window = self.canvas.window_mut();
         if window.fullscreen_state() != sdl2::video::FullscreenType::Desktop {
             return;
