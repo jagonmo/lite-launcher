@@ -14,7 +14,7 @@ pub(super) struct WifiPage {
     list: Vec<Network>,
     error: Option<Error>,
     scanning: bool,
-    sel: usize,
+    pub(super) sel: usize,
     /// Name of the network being joined.
     joining: Option<String>,
     failed: bool,

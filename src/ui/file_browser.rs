@@ -28,9 +28,9 @@ pub(super) struct Entry {
 
 pub struct Browser {
     /// Folder being shown (`None` = the starting places).
-    dir: Option<PathBuf>,
+    pub(super) dir: Option<PathBuf>,
     entries: Vec<Entry>,
-    sel: usize,
+    pub(super) sel: usize,
     top: usize,
     opened: Instant,
     /// Listing in progress on a thread (slow drives must not freeze the UI).

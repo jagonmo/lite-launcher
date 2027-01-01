@@ -177,7 +177,7 @@ Game Mode (see [Using it on SteamOS](#using-it-on-steamos-steam-deck-game-mode))
 
 From the gear ⚙ next to the clock, the Menu/Start button or Esc:
 
-- **Appearance:** accent color (8 colors or a custom hue bar), boot animation, heartbeat sound,
+- **Appearance:** accent color (8 colors or a custom hue bar), boot animation, heartbeat sound, navigation sounds,
   24 h / 12 h clock, store shortcuts on or off and (Windows) closing Steam after playing.
 - **Wallpaper:** a built-in wallpaper, one from the `wallpapers` folder, or the focused game's art
   (default), and whether the accent color comes from the wallpaper.
@@ -193,6 +193,7 @@ also edit by hand:
   "accent": "#5AAAFF",
   "boot_animation": true,
   "boot_sound": true,
+  "nav_sounds": true,
   "clock_24h": true,
   "language": "auto",
   "show_stores": true,

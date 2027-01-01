@@ -45,13 +45,13 @@ const TABS: [&[Row]; 3] = [
 const POWER: [Cmd; 3] = [Cmd::Sleep, Cmd::Restart, Cmd::Shutdown];
 
 pub(super) struct Panel {
-    tab: usize,
-    sel: usize,
+    pub(super) tab: usize,
+    pub(super) sel: usize,
     opened: Instant,
     /// Restart, shut down and console mode ask for a second press.
     armed: bool,
     /// Choice on the power row.
-    power: usize,
+    pub(super) power: usize,
     /// Readings of the system, renewed every `SAMPLE_EVERY` while the panel is open.
     now: Option<Sample>,
     cpu: Option<u8>,
@@ -422,7 +422,10 @@ impl App {
     /// Shoulder buttons: the previous or next page.
     pub fn panel_tab(&mut self, forward: bool) {
         if let Some(p) = self.panel.as_ref() {
-            self.show_tab(cycle(p.tab, TABS.len(), forward));
+            let tab = cycle(p.tab, TABS.len(), forward);
+            let before = self.snapshot();
+            self.show_tab(tab);
+            self.feedback(before);
         }
     }
 

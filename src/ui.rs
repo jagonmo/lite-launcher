@@ -31,6 +31,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod bt_view;
+mod effects;
 mod file_browser;
 mod game_menu;
 mod keyboard;
@@ -311,7 +312,7 @@ pub enum MenuItem {
 pub struct GameMenu {
     /// Index into `App::games`.
     game: usize,
-    sel: usize,
+    pub(super) sel: usize,
     opened: Instant,
 }
 
@@ -464,6 +465,9 @@ pub struct App {
     boot_done: bool,
     audio: Option<sdl2::AudioSubsystem>,
     playing: Option<sdl2::audio::AudioQueue<i16>>,
+    /// The device for the navigation ticks, open only while they are in use.
+    sfx: Option<sdl2::audio::AudioQueue<i16>>,
+    sfx_until: Instant,
 
     pub net: Net,
     net_rx: Receiver<Net>,
@@ -607,6 +611,8 @@ impl App {
             boot_done: false,
             audio,
             playing: None,
+            sfx: None,
+            sfx_until: Instant::now(),
             net: Net::default(),
             net_rx,
             battery: status::battery(),
@@ -805,6 +811,7 @@ impl App {
             .chain(self.panel_wake())
             .chain(self.splash_wake())
             .chain(self.retry_at)
+            .chain(self.audio_wake())
             .min()
     }
 
@@ -1440,6 +1447,12 @@ impl App {
 
     /// A button / Enter.
     pub fn confirm(&mut self) {
+        let before = self.snapshot();
+        self.accept();
+        self.feedback(before);
+    }
+
+    fn accept(&mut self) {
         if self.splash.is_some() || self.reveal_focus() {
             return;
         }
@@ -1488,6 +1501,12 @@ impl App {
     }
 
     pub fn step(&mut self, d: Dir) {
+        let before = self.snapshot();
+        self.navigate(d);
+        self.feedback(before);
+    }
+
+    fn navigate(&mut self, d: Dir) {
         if self.splash.is_some() || self.reveal_focus() {
             return;
         }
@@ -1658,6 +1677,7 @@ impl App {
         self.poll_bt();
         self.poll_metrics();
         self.poll_splash();
+        self.close_idle_audio();
         if self.focused && self.retry_at.is_some_and(|t| t <= Instant::now()) {
             self.retry_at = None;
             self.dirty = true;
