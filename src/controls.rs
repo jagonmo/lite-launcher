@@ -92,10 +92,30 @@ pub enum Cmd {
     /// Back to the screen mode of the desktop.
     NativeDisplay,
     Console(bool),
+    /// A volume button, pressed while there is no desktop to handle it.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    VolumeKey(VolumeKey),
     Performance(crate::asus::Mode),
     Sleep,
     Restart,
     Shutdown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum VolumeKey {
+    Down,
+    Up,
+    Mute,
+}
+
+/// The volume and mute after a button press, in the steps Windows uses.
+fn pressed(volume: u8, muted: bool, key: VolumeKey) -> (u8, bool) {
+    match key {
+        VolumeKey::Down => (volume.saturating_sub(2), muted),
+        VolumeKey::Up => ((volume + 2).min(100), false),
+        VolumeKey::Mute => (volume, !muted),
+    }
 }
 
 /// Drops the commands a later one of the same kind replaces (a held arrow sends many).
@@ -128,12 +148,13 @@ fn parse(text: &str, st: &mut State) {
 /// Starts the worker. It sends the state after each `Refresh` or radio change.
 pub fn spawn(tx: Sender<State>, wake: impl Fn() + Send + 'static) -> Sender<Cmd> {
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || worker(cmd_rx, move |s| tx.send(s).map(|()| wake()).is_ok()));
+    let own = cmd_tx.clone();
+    std::thread::spawn(move || worker(cmd_rx, own, move |s| tx.send(s).map(|()| wake()).is_ok()));
     cmd_tx
 }
 
-fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
-    let mut os = os::Os::new();
+fn worker(rx: Receiver<Cmd>, own: Sender<Cmd>, send: impl Fn(State) -> bool) {
+    let mut os = os::Os::new(own);
     let mut st = State::default();
     // A limit left behind by a crash or a restart while playing.
     crate::adlx::restore();
@@ -203,6 +224,16 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
                     os.read_display(&mut st);
                     send(st.clone());
                 }
+                Cmd::VolumeKey(key) => {
+                    os.read_volume(&mut st);
+                    if let Some(v) = st.volume {
+                        let (v, mute) = pressed(v, st.muted, key);
+                        os.set_volume(v);
+                        os.set_mute(mute);
+                        (st.volume, st.muted) = (Some(v), mute);
+                        send(st.clone());
+                    }
+                }
                 Cmd::Performance(mode) => {
                     if !crate::asus::set(mode) {
                         st.performance = Some(false);
@@ -226,11 +257,12 @@ fn worker(rx: Receiver<Cmd>, send: impl Fn(State) -> bool) {
 
 #[cfg(windows)]
 mod os {
-    use super::{parse, Cmd, Mode, Output, State};
+    use super::{parse, Cmd, Mode, Output, State, VolumeKey};
     use std::ffi::c_void;
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     use std::ptr::{null, null_mut};
+    use std::sync::mpsc::Sender;
     use windows_sys::core::{GUID, HRESULT};
     use windows_sys::Win32::Graphics::Gdi::{
         ChangeDisplaySettingsExW, EnumDisplaySettingsW, DEVMODEW, DM_DISPLAYFREQUENCY,
@@ -239,7 +271,13 @@ mod os {
     use windows_sys::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetShellWindow;
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        RegisterHotKey, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetMessageW, GetShellWindow, PostThreadMessageW, MSG, WM_HOTKEY, WM_QUIT,
+    };
 
     const CLSID_ENUMERATOR: GUID = GUID::from_u128(0xBCDE0395_E52F_467C_8E3D_C4579291692E);
     const IID_ENUMERATOR: GUID = GUID::from_u128(0xA95664D2_9614_4F35_A746_DE8DB63617E6);
@@ -552,13 +590,53 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
         "cncmd.exe",
     ];
 
-    pub struct Os;
+    /// Takes the volume buttons until told to stop; returns the thread to tell.
+    fn listen_volume(tx: Sender<Cmd>) -> Option<u32> {
+        let (ready, id) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            const KEYS: [(i32, u16, VolumeKey); 3] = [
+                (1, VK_VOLUME_DOWN, VolumeKey::Down),
+                (2, VK_VOLUME_UP, VolumeKey::Up),
+                (3, VK_VOLUME_MUTE, VolumeKey::Mute),
+            ];
+            // SAFETY: hotkeys and messages of this thread only; the system releases the
+            // hotkeys when it ends.
+            unsafe {
+                for (n, key, _) in KEYS {
+                    RegisterHotKey(null_mut(), n, 0, u32::from(key));
+                }
+                if ready.send(GetCurrentThreadId()).is_err() {
+                    return;
+                }
+                let mut msg: MSG = std::mem::zeroed();
+                // Blocks, so waiting costs nothing; 0 is the request to quit.
+                while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                    let key = KEYS.iter().find(|k| k.0 as usize == msg.wParam);
+                    if let (WM_HOTKEY, Some(k)) = (msg.message, key) {
+                        if tx.send(Cmd::VolumeKey(k.2)).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        id.recv().ok()
+    }
+
+    pub struct Os {
+        tx: Sender<Cmd>,
+        /// The thread holding the volume buttons.
+        volume_keys: Option<u32>,
+    }
 
     impl Os {
-        pub fn new() -> Os {
+        pub fn new(tx: Sender<Cmd>) -> Os {
             // SAFETY: initializes COM for this thread, which lives as long as the program.
             unsafe { CoInitializeEx(null(), COINIT_MULTITHREADED as u32) };
-            Os
+            Os {
+                tx,
+                volume_keys: None,
+            }
         }
 
         pub fn read_volume(&mut self, st: &mut State) {
@@ -611,7 +689,15 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
                 }
                 // Missing ones, and those that need admin rights, are simply reported.
                 let _ = kill.creation_flags(0x0800_0000).status();
+                // The desktop handled the volume buttons.
+                if self.volume_keys.is_none() {
+                    self.volume_keys = listen_volume(self.tx.clone());
+                }
             } else {
+                if let Some(thread) = self.volume_keys.take() {
+                    // SAFETY: posts a message; it fails harmlessly if the thread is gone.
+                    unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
+                }
                 // With no shell running, Explorer starts as the desktop again.
                 let _ = Command::new("explorer.exe").spawn();
                 std::thread::sleep(std::time::Duration::from_secs(2));
@@ -734,7 +820,7 @@ mod os {
     pub struct Os;
 
     impl Os {
-        pub fn new() -> Os {
+        pub fn new(_: std::sync::mpsc::Sender<super::Cmd>) -> Os {
             Os
         }
         pub fn read_volume(&mut self, _: &mut State) {}
@@ -764,6 +850,13 @@ mod os {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volume_buttons() {
+        assert_eq!(pressed(99, true, VolumeKey::Up), (100, false));
+        assert_eq!(pressed(1, true, VolumeKey::Down), (0, true));
+        assert_eq!(pressed(40, false, VolumeKey::Mute), (40, true));
+    }
 
     #[test]
     fn query_output() {

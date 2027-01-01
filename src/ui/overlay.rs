@@ -104,6 +104,7 @@ impl App {
         );
         window.show();
         window.restore();
+        os::round_corners(Some((w, h, (28.0 * sc).round() as u32)));
         os::to_front(true);
         let mut minimized = exclusive;
         if os::in_front() == Some(false) {
@@ -132,6 +133,7 @@ impl App {
         sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0");
         self.close_panel();
         os::topmost(false);
+        os::round_corners(None);
         if back {
             if o.minimized {
                 os::restore(o.game);
@@ -160,6 +162,7 @@ impl App {
 mod os {
     use std::ffi::c_void;
     use std::ptr::null_mut;
+    use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_MENU};
     use windows_sys::Win32::UI::Shell::{
@@ -187,6 +190,19 @@ mod os {
                     return Some(at);
                 }
             }
+        }
+    }
+
+    /// Cuts the window to a rounded rectangle (width, height, radius), or leaves it whole.
+    pub fn round_corners(shape: Option<(u32, u32, u32)>) {
+        let Some(window) = ours() else { return };
+        // SAFETY: our own window; the system owns the region once it is set.
+        unsafe {
+            let region = shape.map_or(null_mut(), |(w, h, r)| {
+                let (w, h, d) = (w as i32, h as i32, 2 * r as i32);
+                CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d)
+            });
+            SetWindowRgn(window, region, 1);
         }
     }
 
@@ -293,6 +309,7 @@ mod os {
     }
     pub fn minimize(_: usize) {}
     pub fn to_front(_: bool) {}
+    pub fn round_corners(_: Option<(u32, u32, u32)>) {}
     pub fn restore(_: usize) {}
     pub fn behind(_: usize) {}
 }
