@@ -1861,6 +1861,9 @@ impl App {
                 // The graphics device refused it, as happens while a game holds the screen
                 // in exclusive mode: not a missing image, ask again shortly.
                 Some(None) => {
+                    if self.retry_at.is_none() {
+                        crate::buttons::note(&format!("image refused: {}", sdl2::get_error()));
+                    }
                     self.retry_at = Some(Instant::now() + Duration::from_secs(1));
                     continue;
                 }
@@ -2560,9 +2563,17 @@ impl App {
                 }
                 ty += th + 18.0 * sc;
             } else {
+                // A long name takes a smaller size, or it would run under the button.
+                let px = [76.0, 62.0, 50.0]
+                    .into_iter()
+                    .find(|px| {
+                        let k = self.text(&g.name, px * sc, true, Some(w * 0.55));
+                        self.texts.get(&k).map_or(true, |t| t.h as f32 <= h * 0.4)
+                    })
+                    .unwrap_or(50.0);
                 let (_, th) = self.draw_text(
                     &g.name,
-                    76.0 * sc,
+                    px * sc,
                     true,
                     Some(w * 0.55),
                     x + 44.0 * sc,
