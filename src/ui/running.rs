@@ -53,6 +53,14 @@ impl App {
         }
     }
 
+    /// Whether the launcher is offering to resume a game that is not on screen, even if
+    /// Windows never gave the launcher the focus.
+    pub(super) fn waiting_to_resume(&self, front: usize) -> bool {
+        self.resume_open
+            && self.running_alive()
+            && self.running.as_ref().is_some_and(|r| r.window != front)
+    }
+
     pub(super) fn running_alive(&self) -> bool {
         self.running
             .as_ref()
@@ -114,8 +122,14 @@ impl App {
     pub(super) fn poll_running(&mut self) {
         if let Some(until) = self.redraw_until {
             self.dirty = true;
+            // The game lets go of the screen a moment later, and Windows may then hand the
+            // focus elsewhere: without it the controller does not reach the launcher.
+            if super::overlay::os::in_front() == Some(false) {
+                super::overlay::os::to_front();
+            }
             if until <= Instant::now() {
                 self.redraw_until = None;
+                crate::buttons::note(&format!("front after: {}", screen::front_name()));
             }
         }
         if self.tidy_at.is_some_and(|t| t <= Instant::now()) {
