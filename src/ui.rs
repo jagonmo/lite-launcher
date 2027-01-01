@@ -514,6 +514,8 @@ pub struct App {
     pub screen: Screen,
     stores: Vec<Store>,
     store_run: Vec<bool>,
+    /// Redraw until then, after coming back from a game.
+    redraw_until: Option<Instant>,
     /// Window and screen size of the last attempt to fit the window.
     fitted: Option<((u32, u32), (u32, u32))>,
     /// LiteLauncher started Steam to launch a game (so it may close it afterwards).
@@ -660,6 +662,7 @@ impl App {
             screen: Screen::Home,
             stores: Vec::new(),
             store_run: Vec::new(),
+            redraw_until: None,
             fitted: None,
             steam_launched: false,
             steam_user: false,
@@ -833,6 +836,7 @@ impl App {
                 .map(|t| t + RELEASE_DELAY)
                 .into_iter()
                 .chain(self.splash_wake())
+                .chain(self.redraw_wake())
                 .chain(self.tidy_at)
                 .chain(self.volume_wake())
                 .min();
@@ -848,6 +852,7 @@ impl App {
             .chain(self.audio_wake())
             .chain(self.overlay_wake())
             .chain(self.running_wake())
+            .chain(self.redraw_wake())
             .chain(self.tidy_at)
             .chain(self.volume_wake())
             .min()

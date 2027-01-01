@@ -40,6 +40,7 @@ mod os {
         false
     }
     pub fn switch_to(_: usize) {}
+    pub fn minimize(_: usize) {}
     pub fn front_game() -> Option<bool> {
         None
     }
@@ -75,7 +76,7 @@ mod os {
         GetSystemMetrics, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic,
         IsWindow, IsWindowVisible, SetForegroundWindow, SetWindowPlacement, ShowWindowAsync,
         SystemParametersInfoW, ARW_HIDE, MINIMIZEDMETRICS, SM_CXSCREEN, SM_CYSCREEN,
-        SPI_SETMINIMIZEDMETRICS, SW_RESTORE, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT,
+        SPI_SETMINIMIZEDMETRICS, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT,
         WPF_ASYNCWINDOWPLACEMENT, WPF_SETMINPOSITION,
     };
 
@@ -240,6 +241,15 @@ mod os {
             CloseHandle(handle);
         }
         String::from_utf16_lossy(&name[..len as usize])
+    }
+
+    /// Takes a game off the screen without closing it: one in exclusive full screen keeps
+    /// the screen, and ours stays black, until it is minimized.
+    pub fn minimize(window: usize) {
+        if alive(window) {
+            // SAFETY: asks without waiting; a stale handle makes the call fail.
+            unsafe { ShowWindowAsync(window as *mut c_void, SW_MINIMIZE) };
+        }
     }
 
     /// Gives the screen to another program's window; we must be the one in front.

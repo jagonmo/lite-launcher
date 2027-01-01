@@ -101,6 +101,8 @@ impl App {
                     self.remember_game(os::foreground());
                     buttons::note("launcher shown");
                     self.show_launcher();
+                    self.minimize_game();
+                    self.keep_drawing();
                     self.canvas.window_mut().restore();
                     os::to_front();
                     self.fit_screen();

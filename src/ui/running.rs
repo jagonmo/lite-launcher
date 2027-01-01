@@ -4,6 +4,10 @@ use super::*;
 use crate::controls::Cmd;
 use crate::screen;
 
+/// How long, and how often, the launcher redraws after coming back from a game.
+const REDRAW_FOR: Duration = Duration::from_secs(3);
+const REDRAW_EVERY: Duration = Duration::from_millis(100);
+
 /// How often the game's window is checked while the launcher is in front.
 const CHECK: Duration = Duration::from_secs(2);
 /// A return later than this without the ROG button means the game has ended.
@@ -75,7 +79,25 @@ impl App {
         self.tidy_at = Some(Instant::now() + TIDY_AFTER);
     }
 
+    /// Minimizes the running game, so that it lets go of the screen.
+    pub(super) fn minimize_game(&mut self) {
+        if let Some(r) = self.running.as_ref() {
+            screen::minimize(r.window);
+        }
+    }
+
+    /// Keeps drawing for a few seconds: the first frames after a game may be lost while the
+    /// screen changes hands.
+    pub(super) fn keep_drawing(&mut self) {
+        self.redraw_until = Some(Instant::now() + REDRAW_FOR);
+    }
+
+    pub(super) fn redraw_wake(&self) -> Option<Instant> {
+        self.redraw_until.map(|_| Instant::now() + REDRAW_EVERY)
+    }
+
     pub(super) fn resume_game(&mut self) {
+        self.redraw_until = None;
         self.tidy_at = None;
         self.resume_open = false;
         let Some(window) = self.running.as_ref().map(|r| r.window) else {
@@ -90,6 +112,12 @@ impl App {
 
     /// Forgets a game that has closed.
     pub(super) fn poll_running(&mut self) {
+        if let Some(until) = self.redraw_until {
+            self.dirty = true;
+            if until <= Instant::now() {
+                self.redraw_until = None;
+            }
+        }
         if self.tidy_at.is_some_and(|t| t <= Instant::now()) {
             self.tidy_at = None;
             for line in screen::tuck_away().iter().take(6) {
@@ -117,6 +145,7 @@ impl App {
             super::overlay::os::to_front();
             self.focus_regained();
             self.fit_screen();
+            self.keep_drawing();
             self.dirty = true;
         }
     }
