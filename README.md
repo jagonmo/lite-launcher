@@ -91,10 +91,12 @@ touch keyboard, ASUS Command Center and AMD's Radeon Software. Turn it off in Se
 `scripts/trim-services.ps1` (run once, as administrator; `-Undo` reverts it) also disables
 services a handheld used only for games does not need, printing and file sharing among them.
 
-**Game resolution** (Windows) and **game FPS limit** (30, 45, 60, 75, 90 or 120; AMD GPUs,
-through the driver's own limiter) are picked with left and right. They apply when a game starts
-and are undone when you return, so the launcher stays sharp. Power chooses between sleep,
-restart and shut down. **Switch to desktop** brings Explorer back and minimizes the launcher; the same row then offers
+**Game resolution** and **game refresh rate** (Windows) are picked with left and right. They
+apply while a game runs and the screen goes back to normal in the launcher, so it stays sharp.
+"Native" leaves the screen as it is. The ASUS ROG button goes back to the launcher with the
+game still open: a card shows the last picture of it, with **Resume** or **Hide**. Power chooses between sleep,
+restart and shut down. **Switch to desktop** brings Explorer back, leaves Windows' Xbox mode if it is on (as Win+F11
+does) and minimizes the launcher; the same row then offers
 to go back to console mode (press twice), which closes Explorer and Game Bar. With **Start in
 console mode** (Settings → Appearance, Windows, off by default) that happens on every full-screen
 start. If the desktop is gone and the launcher is closed, press Ctrl+Shift+Esc and run `explorer`.
@@ -202,7 +204,7 @@ also edit by hand:
   "close_steam": true,
   "console_mode": true,
   "game_resolution": null,
-  "game_fps": null,
+  "game_refresh": null,
   "performance": null,
   "favorites": ["steam:620", "epic:Dove"]
 }

@@ -16,6 +16,7 @@ mod input;
 mod library;
 mod metrics;
 mod platform;
+mod screen;
 mod settings;
 mod sound;
 mod state;
@@ -148,6 +149,7 @@ fn open_pad(gcs: &GameControllerSubsystem, index: u32, pads: &mut Pads) -> Optio
 
 /// Switches the on-screen buttons to the device that was just used.
 fn used(app: &mut App, mouse: &MouseUtil, k: InputKind, show_cursor: bool) {
+    app.input_seen();
     app.set_input(k);
     mouse.show_cursor(show_cursor);
 }
@@ -703,6 +705,9 @@ fn main() {
                 Some("keyboard") => app.test_open_wifi(true),
                 _ => {}
             }
+        }
+        if has("--resume") {
+            app.test_open_resume();
         }
         if has("--splash") {
             app.test_open_splash();

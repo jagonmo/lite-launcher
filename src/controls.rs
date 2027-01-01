@@ -20,8 +20,6 @@ pub struct State {
     pub mode: Option<Mode>,
     /// Console mode: the Windows desktop (Explorer) and Game Bar are closed.
     pub console: Option<bool>,
-    /// Whether games can be limited to a frame rate (AMD driver).
-    pub fps_limit: Option<bool>,
     /// Whether the ASUS performance modes can be chosen.
     pub performance: Option<bool>,
 }
@@ -84,10 +82,10 @@ pub enum Cmd {
     Brightness(u8),
     Wifi(bool),
     Bluetooth(bool),
-    /// Screen size and frame rate limit for a game; `None` leaves each as it is.
+    /// Screen mode for a game; `None` keeps the current size or refresh rate.
     GameDisplay {
         size: Option<(u32, u32)>,
-        fps: Option<u32>,
+        hz: Option<u32>,
     },
     /// Back to the screen mode of the desktop.
     NativeDisplay,
@@ -116,6 +114,24 @@ fn pressed(volume: u8, muted: bool, key: VolumeKey) -> (u8, bool) {
         VolumeKey::Up => ((volume + 2).min(100), false),
         VolumeKey::Mute => (volume, !muted),
     }
+}
+
+/// The mode a game should run in: what was chosen over what the screen shows now.
+pub fn game_mode(
+    modes: &[Mode],
+    now: Mode,
+    size: Option<(u32, u32)>,
+    hz: Option<u32>,
+) -> Option<Mode> {
+    let base = match size {
+        Some(s) => with_size(modes, now, s)?,
+        None => now,
+    };
+    let rates = rates(modes, (base.width, base.height));
+    Some(match hz.filter(|h| rates.contains(h)) {
+        Some(hz) => Mode { hz, ..base },
+        None => base,
+    })
 }
 
 /// Drops the commands a later one of the same kind replaces (a held arrow sends many).
@@ -172,7 +188,6 @@ fn worker(rx: Receiver<Cmd>, own: Sender<Cmd>, send: impl Fn(State) -> bool) {
                     os.read_outputs(&mut st);
                     os.read_display(&mut st);
                     send(st.clone());
-                    st.fps_limit = Some(crate::adlx::available());
                     st.performance = Some(crate::asus::available());
                     os.read_rest(&mut st);
                     send(st.clone());
@@ -203,15 +218,9 @@ fn worker(rx: Receiver<Cmd>, own: Sender<Cmd>, send: impl Fn(State) -> bool) {
                         send(st.clone());
                     }
                 }
-                Cmd::GameDisplay { size, fps } => {
-                    if let Some(fps) = fps {
-                        crate::adlx::limit(fps);
-                    }
+                Cmd::GameDisplay { size, hz } => {
                     os.read_display(&mut st);
-                    let mode = st
-                        .mode
-                        .zip(size)
-                        .and_then(|(now, s)| with_size(&st.modes, now, s));
+                    let mode = st.mode.and_then(|now| game_mode(&st.modes, now, size, hz));
                     if let Some(mode) = mode.filter(|m| Some(*m) != st.mode) {
                         os.set_display(mode);
                         os.read_display(&mut st);
@@ -280,9 +289,11 @@ mod os {
     use windows_sys::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
     };
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        RegisterHotKey, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+        keybd_event, RegisterHotKey, KEYEVENTF_KEYUP, VK_F11, VK_LWIN, VK_VOLUME_DOWN,
+        VK_VOLUME_MUTE, VK_VOLUME_UP,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetMessageW, GetShellWindow, PostThreadMessageW, MSG, WM_HOTKEY, WM_QUIT,
@@ -453,6 +464,44 @@ mod os {
     unsafe fn method<F: Copy>(obj: *mut c_void, i: usize) -> F {
         let table = *(obj as *const *const *const c_void);
         std::mem::transmute_copy(&*table.add(i))
+    }
+
+    /// Leaves Windows' Xbox mode (the full screen experience), if it is on.
+    fn leave_xbox_mode() {
+        type Active = unsafe extern "system" fn() -> i32;
+        type Set = unsafe extern "system" fn(i32) -> HRESULT;
+        let dll: Vec<u16> = "api-ms-win-gaming-experience-l1-1-0.dll\0"
+            .encode_utf16()
+            .collect();
+        // SAFETY: the entry points are checked and have the signatures of gamingexperience.h.
+        unsafe {
+            let lib = LoadLibraryW(dll.as_ptr());
+            if lib.is_null() {
+                return;
+            }
+            let find = |name: &std::ffi::CStr| GetProcAddress(lib, name.as_ptr().cast());
+            let Some(active) = find(c"IsGamingFullScreenExperienceActive") else {
+                return;
+            };
+            let active: Active = std::mem::transmute(active);
+            if active() == 0 {
+                return;
+            }
+            // Windows lets only packaged gaming apps ask; the rest press what the user would.
+            let set = find(c"SetGamingFullScreenExperience")
+                .map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Set>(f));
+            if set.is_some_and(|set| set(0) >= 0) {
+                return;
+            }
+            for (key, flags) in [
+                (VK_LWIN, 0),
+                (VK_F11, 0),
+                (VK_F11, KEYEVENTF_KEYUP),
+                (VK_LWIN, KEYEVENTF_KEYUP),
+            ] {
+                keybd_event(key as u8, 0, flags, 0);
+            }
+        }
     }
 
     unsafe fn release(obj: *mut c_void) {
@@ -710,6 +759,7 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
                 // With no shell running, Explorer starts as the desktop again.
                 let _ = Command::new("explorer.exe").spawn();
                 std::thread::sleep(std::time::Duration::from_secs(2));
+                leave_xbox_mode();
             }
         }
 

@@ -29,6 +29,7 @@ impl App {
             since: Instant::now(),
             clicked: false,
         });
+        self.track_game(game);
         if self.apply_game_display() {
             self.display_changed = Some(Instant::now());
         }
