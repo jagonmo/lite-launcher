@@ -177,6 +177,7 @@ fn handle(
             WindowEvent::FocusGained => {
                 // Back from a game (or just started): refresh in case something changed.
                 app.focus_regained();
+                app.fit_screen();
                 app.rescan();
                 app.refresh_stores(&[0, 3000]);
             }
@@ -187,8 +188,14 @@ fn handle(
                 inp.held = None;
                 inp.stick = None;
             }
-            _ => app.dirty = true,
+            _ => {
+                if app.focused {
+                    app.fit_screen();
+                }
+                app.dirty = true;
+            }
         },
+        Event::Display { .. } if app.focused => app.fit_screen(),
         Event::ControllerDeviceAdded { which, .. } => {
             if let Some(k) = open_pad(gcs, which, pads) {
                 used(app, mouse, k, false); // a newly connected controller becomes the current one
