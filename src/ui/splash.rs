@@ -88,8 +88,10 @@ impl App {
         }
         sp.next_check = now + CHECK;
         if game_is_up(crate::screen::front_game(), &mut sp.full, &mut sp.other) {
+            crate::buttons::note(&format!("game seen: {}", crate::screen::front_name()));
             self.close_splash();
         } else if sp.since.elapsed() >= TIMEOUT {
+            crate::buttons::note("game not seen after 2 minutes");
             let game = sp.game;
             self.close_splash();
             if let Some(g) = self.games.get(game) {

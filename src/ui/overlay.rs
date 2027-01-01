@@ -14,18 +14,22 @@ pub const FLAG: &str = "--overlay";
 /// An untouched panel closes by itself: its input may never arrive.
 const IDLE: Duration = Duration::from_secs(15);
 
+/// How often the panel puts itself back on top, as a game may claim that place again.
+const RAISE: Duration = Duration::from_millis(500);
+
 /// State of the panel process.
 pub(super) struct Overlay {
     /// Scale of the whole screen, as the window does not tell it.
     pub(super) sc: f32,
     used: Instant,
+    raised: Instant,
 }
 
 /// The launcher's hold on a running panel process.
 pub(super) struct Child {
     /// Closing this tells the panel to end.
     _stdin: Option<ChildStdin>,
-    ended: std::sync::mpsc::Receiver<()>,
+    ended: std::sync::mpsc::Receiver<String>,
 }
 
 /// Where the panel goes: a card as wide as the panel at the right of the screen.
@@ -63,6 +67,12 @@ impl App {
     }
 
     pub(super) fn poll_buttons(&mut self) {
+        if let Some(o) = self.overlay.as_mut() {
+            if o.raised.elapsed() >= RAISE {
+                o.raised = Instant::now();
+                os::raise();
+            }
+        }
         while let Ok(press) = self.button_ch.1.try_recv() {
             if self.booting() {
                 continue;
@@ -85,6 +95,7 @@ impl App {
                         continue;
                     }
                     self.remember_game(os::foreground());
+                    buttons::note("launcher shown");
                     self.show_launcher();
                     self.canvas.window_mut().restore();
                     os::to_front();
@@ -98,13 +109,14 @@ impl App {
             .as_ref()
             .is_some_and(|o| o.used.elapsed() >= IDLE)
         {
-            buttons::note("panel closed by itself: no input");
+            buttons::note("panel: closed, no input");
             self.close_panel();
         }
     }
 
     /// Opens the panel over whatever is on screen.
     fn open_child(&mut self) {
+        buttons::note(&format!("front: {}", crate::screen::front_name()));
         self.remember_game(os::foreground());
         let (Ok(exe), Some(wake)) = (std::env::current_exe(), self.wake.clone()) else {
             return;
@@ -112,14 +124,16 @@ impl App {
         let spawned = Command::new(exe).arg(FLAG).stdin(Stdio::piped()).spawn();
         let mut child = match spawned {
             Ok(c) => c,
-            Err(e) => return buttons::note(&format!("panel did not start: {e}")),
+            Err(e) => return buttons::note(&format!("panel: did not start: {e}")),
         };
-        buttons::note("panel opened over the window in front");
+        buttons::note("panel: started");
         let stdin = child.stdin.take();
         let (tx, ended) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = child.wait();
-            let _ = tx.send(());
+            let end = child
+                .wait()
+                .map_or_else(|e| e.to_string(), |s| s.to_string());
+            let _ = tx.send(end);
             wake();
         });
         self.child = Some(Child {
@@ -130,17 +144,14 @@ impl App {
 
     fn close_child(&mut self) {
         if self.child.take().is_some() {
-            buttons::note("panel closed by the launcher");
+            buttons::note("panel: closed by button");
             self.reload_settings();
         }
     }
 
     fn reap_child(&mut self) {
-        if self
-            .child
-            .as_ref()
-            .is_some_and(|c| c.ended.try_recv().is_ok())
-        {
+        if let Some(end) = self.child.as_ref().and_then(|c| c.ended.try_recv().ok()) {
+            buttons::note(&format!("panel: ended, {end}"));
             self.child = None;
             self.reload_settings();
         }
@@ -157,6 +168,7 @@ impl App {
         self.overlay = Some(Overlay {
             sc,
             used: Instant::now(),
+            raised: Instant::now(),
         });
         self.boot_done = true;
         self.settings.boot_animation = false;
@@ -169,6 +181,7 @@ impl App {
         let radius = self.overlay.as_ref().map_or(0.0, |o| 28.0 * o.sc);
         os::round_corners(w, h, radius.round() as u32);
         os::float_above();
+        buttons::note(&format!("panel: window {}", os::describe()));
     }
 
     /// The panel process has nothing left to show.
@@ -184,7 +197,9 @@ impl App {
     }
 
     pub(super) fn overlay_wake(&self) -> Option<Instant> {
-        self.overlay.as_ref().map(|o| o.used + IDLE)
+        self.overlay
+            .as_ref()
+            .map(|o| (o.used + IDLE).min(o.raised + RAISE))
     }
 
     /// Whether this is the panel process: losing or gaining the focus changes nothing.
@@ -197,14 +212,15 @@ impl App {
 mod os {
     use std::ffi::c_void;
     use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_MENU};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
-        IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
-        HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        FindWindowExW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+        GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW,
+        SetWindowPos, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_SHOWWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
 
     /// Our visible window.
@@ -252,6 +268,28 @@ mod os {
                 )
             };
         }
+    }
+
+    /// Puts the panel back above the other windows.
+    pub fn raise() {
+        order(HWND_TOPMOST);
+    }
+
+    /// Where our window is, or that there is none to be seen.
+    pub fn describe() -> String {
+        let Some(window) = ours() else {
+            return "not visible".to_string();
+        };
+        let mut r = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: our own window and a valid rectangle to fill.
+        unsafe { GetWindowRect(window, &mut r) };
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        format!("{w}x{h} at {},{}", r.left, r.top)
     }
 
     pub fn foreground() -> usize {
@@ -314,6 +352,10 @@ mod os {
     }
     pub fn to_front() {}
     pub fn float_above() {}
+    pub fn raise() {}
+    pub fn describe() -> String {
+        String::new()
+    }
     pub fn round_corners(_: u32, _: u32, _: u32) {}
 }
 

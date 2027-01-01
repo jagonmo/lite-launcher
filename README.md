@@ -84,8 +84,9 @@ panel is a separate window (`LiteGame --overlay`) that stays on top without taki
 touching what is behind it; the same button closes it, and so do 15 seconds without input. The game
 may keep reading the controller meanwhile. A game in true exclusive full screen hides it, as no
 ordinary window can be drawn over one: use borderless or windowed mode there. Armoury Crate, if
-installed, reacts to the same buttons. Codes of the buttons pressed are kept in `buttons.log` next
-to `games.json`.
+installed, reacts to the same buttons. Button presses, what the panel window did and whether a game was seen
+are kept in `buttons.log` next to `games.json`. With **Developer mode** on, the panel has a Debug
+page that shows the latest lines and can clear them, so one photo is enough to report a problem.
 
 Without the desktop, LiteGame handles the volume buttons itself.
 
@@ -183,7 +184,8 @@ Game Mode (see [Using it on SteamOS](#using-it-on-steamos-steam-deck-game-mode))
 From the gear ⚙ next to the clock, the Menu/Start button or Esc:
 
 - **Appearance:** accent color (8 colors or a custom hue bar), boot animation, startup chime, navigation sounds,
-  24 h / 12 h clock, store shortcuts on or off and (Windows) closing Steam after playing.
+  24 h / 12 h clock, store shortcuts on or off, developer mode and (Windows) closing Steam after
+  playing.
 - **Wallpaper:** a built-in wallpaper, one from the `wallpapers` folder, or the focused game's art
   (default), and whether the accent color comes from the wallpaper.
 - **Library:** add a game or app with the file browser.
@@ -199,6 +201,7 @@ also edit by hand:
   "boot_animation": true,
   "boot_sound": true,
   "nav_sounds": true,
+  "dev_mode": false,
   "clock_24h": true,
   "language": "auto",
   "show_stores": true,

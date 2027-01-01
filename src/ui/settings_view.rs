@@ -30,6 +30,7 @@ pub(super) enum Item {
     BootAnim,
     BootSound,
     NavSounds,
+    DevMode,
     Clock,
     Stores,
     CloseSteam,
@@ -52,6 +53,7 @@ pub(super) fn items(sec: usize) -> Vec<Item> {
                 Item::NavSounds,
                 Item::Clock,
                 Item::Stores,
+                Item::DevMode,
             ];
             // Closing Steam after playing only exists on Windows (on SteamOS Steam is the session).
             if cfg!(windows) {
@@ -147,6 +149,7 @@ impl App {
             Item::BootAnim => self.settings.boot_animation = dir > 0,
             Item::BootSound => self.settings.boot_sound = dir > 0,
             Item::NavSounds => self.settings.nav_sounds = dir > 0,
+            Item::DevMode => self.settings.dev_mode = dir > 0,
             Item::Clock => self.settings.clock_24h = dir < 0,
             Item::Stores => self.settings.show_stores = dir > 0,
             Item::CloseSteam => self.settings.close_steam = dir > 0,
@@ -203,6 +206,7 @@ impl App {
             Item::BootAnim => self.settings.boot_animation = !self.settings.boot_animation,
             Item::BootSound => self.settings.boot_sound = !self.settings.boot_sound,
             Item::NavSounds => self.settings.nav_sounds = !self.settings.nav_sounds,
+            Item::DevMode => self.settings.dev_mode = !self.settings.dev_mode,
             Item::Clock => self.settings.clock_24h = !self.settings.clock_24h,
             Item::Stores => self.settings.show_stores = !self.settings.show_stores,
             Item::CloseSteam => self.settings.close_steam = !self.settings.close_steam,
@@ -437,6 +441,7 @@ impl App {
                 Item::BootAnim
                 | Item::BootSound
                 | Item::NavSounds
+                | Item::DevMode
                 | Item::Stores
                 | Item::CloseSteam
                 | Item::ConsoleStart => {
@@ -444,6 +449,7 @@ impl App {
                         Item::BootAnim => (s.boot_anim, self.settings.boot_animation),
                         Item::BootSound => (s.boot_sound, self.settings.boot_sound),
                         Item::NavSounds => (s.nav_sounds, self.settings.nav_sounds),
+                        Item::DevMode => (s.dev_mode, self.settings.dev_mode),
                         Item::CloseSteam => (s.close_steam, self.settings.close_steam),
                         Item::ConsoleStart => (s.console_on_start, self.settings.console_on_start),
                         _ => (s.stores, self.settings.show_stores),
@@ -804,7 +810,7 @@ mod tests {
 
     #[test]
     fn sections() {
-        assert_eq!(items(0).len(), if cfg!(windows) { 9 } else { 7 });
+        assert_eq!(items(0).len(), if cfg!(windows) { 10 } else { 8 });
         assert_eq!(items(1).len(), 3);
         assert_eq!(items(2).len(), 1);
         assert_eq!(items(3).len(), 3);
