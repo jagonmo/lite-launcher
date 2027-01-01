@@ -51,8 +51,9 @@ impl App {
                 Press::Home => {
                     self.close_overlay(false);
                     self.close_panel();
-                    if !self.focused {
-                        self.canvas.window_mut().raise();
+                    if !os::in_front().unwrap_or(self.focused) {
+                        self.canvas.window_mut().restore();
+                        os::to_front(false);
                     }
                 }
             }
@@ -103,17 +104,13 @@ impl App {
         );
         window.show();
         window.restore();
-        os::topmost(true);
-        // Windows only lets the process that had the last input take the foreground.
-        os::claim_foreground();
-        window.raise();
+        os::to_front(true);
         let mut minimized = exclusive;
         if os::in_front() == Some(false) {
             // Still behind: move the game out of the way.
             os::minimize(game);
             minimized = true;
-            os::claim_foreground();
-            window.raise();
+            os::to_front(true);
         }
         if let Some(o) = self.overlay.as_mut() {
             o.minimized = minimized;
@@ -170,8 +167,8 @@ mod os {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible,
-        SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_MINIMIZE, SW_RESTORE,
+        SetForegroundWindow, SetWindowPos, ShowWindowAsync, HWND_NOTOPMOST, HWND_TOPMOST,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_MINIMIZE, SW_RESTORE,
     };
 
     /// Our visible window.
@@ -204,7 +201,7 @@ mod os {
                     0,
                     0,
                     0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 )
             };
         }
@@ -224,8 +221,20 @@ mod os {
         Some(process == unsafe { GetCurrentProcessId() })
     }
 
+    /// Puts our window in front, above all others if `stay`. Only calls that return even
+    /// when the program in front is not answering.
+    pub fn to_front(stay: bool) {
+        // Windows only lets the process that had the last input take the foreground.
+        claim_foreground();
+        topmost(stay);
+        if let Some(window) = ours() {
+            // SAFETY: our own window.
+            unsafe { SetForegroundWindow(window) };
+        }
+    }
+
     /// Taps Alt, which counts as input from this process.
-    pub fn claim_foreground() {
+    fn claim_foreground() {
         // SAFETY: synthesizes a key press and its release.
         unsafe {
             keybd_event(VK_MENU as u8, 0, 0, 0);
@@ -242,7 +251,7 @@ mod os {
 
     fn show(window: usize, how: i32) {
         // SAFETY: stale handles make the call fail.
-        unsafe { ShowWindow(window as *mut c_void, how) };
+        unsafe { ShowWindowAsync(window as *mut c_void, how) };
     }
 
     pub fn minimize(window: usize) {
@@ -283,7 +292,7 @@ mod os {
         false
     }
     pub fn minimize(_: usize) {}
-    pub fn claim_foreground() {}
+    pub fn to_front(_: bool) {}
     pub fn restore(_: usize) {}
     pub fn behind(_: usize) {}
 }
