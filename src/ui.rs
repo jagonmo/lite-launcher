@@ -1704,7 +1704,12 @@ impl App {
         };
         let sizes = (window.size(), screen.size());
         // Each mismatch is tried once, so a system that refuses cannot make this loop.
-        if sizes.0 == sizes.1 || self.fitted == Some(sizes) {
+        if sizes.0 == sizes.1 {
+            // It fits: the same mismatch later on is a new one.
+            self.fitted = None;
+            return;
+        }
+        if self.fitted == Some(sizes) {
             return;
         }
         self.fitted = Some(sizes);
