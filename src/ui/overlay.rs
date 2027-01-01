@@ -1,38 +1,57 @@
-//! The quick panel over a running game: the window shrinks to the panel, stays on top, and
-//! goes back behind the game when the panel closes.
+//! The quick panel over a game. It is a window of its own, in a process of its own: on top of
+//! everything, never taking the focus and never touching what is behind it. The launcher
+//! starts it and ends it; the panel cannot be left stuck, as closing it is ending it.
+
+use std::io::Read;
+use std::process::{ChildStdin, Command, Stdio};
 
 use super::*;
 use crate::buttons::{self, Press};
 
-pub(super) struct Overlay {
-    /// Scale of the whole screen, as the window no longer tells it.
-    pub(super) sc: f32,
-    /// The window that had the screen.
-    game: usize,
-    /// The game had the screen to itself and was minimized to make room.
-    minimized: bool,
-    /// The last input the panel received.
-    used: Instant,
-    heard_input: bool,
-}
+/// The flag that starts LiteGame as just the panel.
+pub const FLAG: &str = "--overlay";
 
-/// An untouched panel closes by itself: should its input never arrive (something else holds
-/// the controller), the game still comes back.
+/// An untouched panel closes by itself: its input may never arrive.
 const IDLE: Duration = Duration::from_secs(15);
 
-/// How the last attempt to show the panel over a game went, for the diagnostics line.
-#[derive(Clone, Copy)]
-pub(super) struct Attempt {
-    pub(super) minimized: bool,
+/// State of the panel process.
+pub(super) struct Overlay {
+    /// Scale of the whole screen, as the window does not tell it.
+    pub(super) sc: f32,
+    used: Instant,
 }
 
-/// Where the window goes: a card as wide as the panel at the right of the screen.
+/// The launcher's hold on a running panel process.
+pub(super) struct Child {
+    /// Closing this tells the panel to end.
+    _stdin: Option<ChildStdin>,
+    ended: std::sync::mpsc::Receiver<()>,
+}
+
+/// Where the panel goes: a card as wide as the panel at the right of the screen.
 /// Returns x, y, width and height for a screen of `sw` × `sh` pixels at scale `sc`.
 fn place(sw: u32, sh: u32, sc: f32, panel_w: f32) -> (i32, i32, u32, u32) {
     let gap = (24.0 * sc).round() as u32;
     let w = ((panel_w * sc).round() as u32).min(sw);
     let h = sh.saturating_sub(2 * gap).max(1);
     (sw.saturating_sub(w + gap) as i32, gap as i32, w, h)
+}
+
+/// Place, size and scale of the panel window on a screen of `sw` × `sh` pixels.
+pub fn window_rect(sw: u32, sh: u32) -> (i32, i32, u32, u32, f32) {
+    let sc = Lay::new(sw as f32, sh as f32, false).sc;
+    let (x, y, w, h) = place(sw, sh, sc, panel::PANEL_W);
+    (x, y, w, h, sc)
+}
+
+/// In the panel process: ends it when the launcher closes our input. It works even if the
+/// main thread is stuck.
+fn end_with_the_launcher() {
+    std::thread::spawn(|| {
+        let mut buf = [0u8; 16];
+        while std::io::stdin().read(&mut buf).is_ok_and(|n| n > 0) {}
+        std::process::exit(0);
+    });
 }
 
 impl App {
@@ -49,135 +68,118 @@ impl App {
                 continue;
             }
             match press {
-                Press::Menu if self.overlay.is_some() => self.close_overlay(true),
+                Press::Menu if self.child.is_some() => self.close_child(),
                 // Ask the system which window is in front: a missed focus event must not
                 // open the panel behind the game.
                 Press::Menu if os::in_front().unwrap_or(self.focused) => self.toggle_panel(),
-                Press::Menu => self.open_overlay(),
+                Press::Menu => self.open_child(),
                 // The ROG button goes to the launcher and, from there, back to the game.
                 Press::Home => {
-                    if self.overlay.is_some() {
-                        self.close_overlay(false);
-                    } else if os::in_front().unwrap_or(self.focused) {
+                    self.close_child();
+                    if os::in_front().unwrap_or(self.focused) {
                         if self.running_alive() {
                             self.resume_game();
                         } else {
                             self.close_panel();
                         }
                         continue;
-                    } else {
-                        self.remember_game(os::foreground());
                     }
+                    self.remember_game(os::foreground());
                     self.show_launcher();
                     self.canvas.window_mut().restore();
-                    os::to_front(false);
+                    os::to_front();
                 }
             }
             self.dirty = true;
         }
+        self.reap_child();
         if self
             .overlay
             .as_ref()
             .is_some_and(|o| o.used.elapsed() >= IDLE)
         {
             buttons::note("panel closed by itself: no input");
-            self.close_overlay(true);
-        }
-        // Closed from inside (B, sleep…): give the screen back to the game.
-        if self.overlay.is_some() && self.panel.is_none() {
-            self.close_overlay(true);
+            self.close_panel();
         }
     }
 
-    fn open_overlay(&mut self) {
-        let window = self.canvas.window();
-        let Ok(screen) = window
-            .display_index()
-            .and_then(|i| window.subsystem().display_bounds(i))
-        else {
+    /// Opens the panel over whatever is on screen.
+    fn open_child(&mut self) {
+        self.remember_game(os::foreground());
+        let (Ok(exe), Some(wake)) = (std::env::current_exe(), self.wake.clone()) else {
             return;
         };
-        let (sw, sh) = (screen.width(), screen.height());
-        let sc = Lay::new(sw as f32, sh as f32, false).sc;
-        let (x, y, w, h) = place(sw, sh, sc, panel::PANEL_W);
-        let game = os::foreground();
-        self.remember_game(game);
-        // Nothing can be drawn over exclusive full screen.
-        let exclusive = os::exclusive_full_screen();
-        if exclusive {
-            os::minimize(game);
-        }
-        self.overlay = Some(Overlay {
-            sc,
-            game,
-            minimized: exclusive,
-            used: Instant::now(),
-            heard_input: false,
+        let spawned = Command::new(exe).arg(FLAG).stdin(Stdio::piped()).spawn();
+        let mut child = match spawned {
+            Ok(c) => c,
+            Err(e) => return buttons::note(&format!("panel did not start: {e}")),
+        };
+        buttons::note("panel opened over the window in front");
+        let stdin = child.stdin.take();
+        let (tx, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = child.wait();
+            let _ = tx.send(());
+            wake();
         });
-        // The controller must work even if the system denies the focus.
-        sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
-        self.focused = true;
-        self.unfocused_at = None;
-        self.splash = None;
-        self.menu = None;
-        self.open_panel();
-        let window = self.canvas.window_mut();
-        let _ = window.set_fullscreen(FullscreenType::Off);
-        window.set_bordered(false);
-        let _ = window.set_size(w, h);
-        window.set_position(
-            WindowPos::Positioned(screen.x() + x),
-            WindowPos::Positioned(screen.y() + y),
-        );
-        os::round_corners(Some((w, h, (28.0 * sc).round() as u32)));
-        if exclusive {
-            os::to_front(true);
-        } else {
-            // Without taking the focus: the game stays on screen behind the panel.
-            os::float_above(true);
-        }
-        self.overlay_attempt = Some(Attempt {
-            minimized: exclusive,
+        self.child = Some(Child {
+            _stdin: stdin,
+            ended,
         });
-        buttons::note(&format!(
-            "panel over window {game:#x}: exclusive={exclusive}"
-        ));
     }
 
-    /// `back`: hand the screen to the game again.
-    pub(super) fn close_overlay(&mut self, back: bool) {
-        let Some(o) = self.overlay.take() else { return };
-        buttons::note(&format!("panel closed, back to the game: {back}"));
-        sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0");
-        self.close_panel();
-        os::float_above(false);
-        os::round_corners(None);
-        if back && o.minimized {
-            os::restore(o.game);
-            os::activate(o.game);
+    fn close_child(&mut self) {
+        if self.child.take().is_some() {
+            buttons::note("panel closed by the launcher");
+            self.reload_settings();
         }
-        // Behind the game before growing to the whole screen, so it never covers it.
-        if back {
-            os::behind(o.game);
+    }
+
+    fn reap_child(&mut self) {
+        if self
+            .child
+            .as_ref()
+            .is_some_and(|c| c.ended.try_recv().is_ok())
+        {
+            self.child = None;
+            self.reload_settings();
         }
-        let _ = self
-            .canvas
-            .window_mut()
-            .set_fullscreen(FullscreenType::Desktop);
-        if back {
-            os::behind(o.game);
-            self.focused = false;
-            self.unfocused_at = Some(Instant::now());
-        }
+    }
+
+    /// The panel saves what is chosen in it; do not write over that with older values.
+    fn reload_settings(&mut self) {
+        self.settings = crate::settings::load();
+    }
+
+    /// Turns this process into the panel: nothing else is drawn, and it ends when closed.
+    pub fn start_overlay(&mut self, sc: f32) {
+        end_with_the_launcher();
+        self.overlay = Some(Overlay {
+            sc,
+            used: Instant::now(),
+        });
+        self.boot_done = true;
+        self.settings.boot_animation = false;
+        self.open_panel();
+    }
+
+    /// Once the window is shown: keep it above everything, without the focus.
+    pub fn float_overlay(&mut self) {
+        let (w, h) = self.canvas.window().size();
+        let radius = self.overlay.as_ref().map_or(0.0, |o| 28.0 * o.sc);
+        os::round_corners(w, h, radius.round() as u32);
+        os::float_above();
+    }
+
+    /// The panel process has nothing left to show.
+    pub fn overlay_done(&self) -> bool {
+        self.overlay.is_some() && self.panel.is_none()
     }
 
     /// A button, stick or touch reached us.
     pub fn input_seen(&mut self) {
         if let Some(o) = self.overlay.as_mut() {
             o.used = Instant::now();
-            if !std::mem::replace(&mut o.heard_input, true) {
-                buttons::note("panel received input");
-            }
         }
     }
 
@@ -185,8 +187,7 @@ impl App {
         self.overlay.as_ref().map(|o| o.used + IDLE)
     }
 
-    /// Whether the overlay is open. Losing the focus then changes nothing: games often take
-    /// it back at once, and closing on that would hide the panel before it is seen.
+    /// Whether this is the panel process: losing or gaining the focus changes nothing.
     pub(super) fn overlay_open(&self) -> bool {
         self.overlay.is_some()
     }
@@ -199,14 +200,11 @@ mod os {
     use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_MENU};
-    use windows_sys::Win32::UI::Shell::{
-        SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN,
-    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
-        IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-        ShowWindowAsync, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SWP_SHOWWINDOW, SW_MINIMIZE, SW_RESTORE, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE,
+        FindWindowExW, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
+        IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
+        HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
 
     /// Our visible window.
@@ -228,15 +226,13 @@ mod os {
         }
     }
 
-    /// Cuts the window to a rounded rectangle (width, height, radius), or leaves it whole.
-    pub fn round_corners(shape: Option<(u32, u32, u32)>) {
+    /// Cuts the window to a rounded rectangle.
+    pub fn round_corners(w: u32, h: u32, radius: u32) {
         let Some(window) = ours() else { return };
         // SAFETY: our own window; the system owns the region once it is set.
         unsafe {
-            let region = shape.map_or(null_mut(), |(w, h, r)| {
-                let (w, h, d) = (w as i32, h as i32, 2 * r as i32);
-                CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d)
-            });
+            let (w, h, d) = (w as i32, h as i32, 2 * radius as i32);
+            let region = CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d);
             SetWindowRgn(window, region, 1);
         }
     }
@@ -273,29 +269,25 @@ mod os {
     }
 
     /// Keeps our window above the others without ever giving it the focus (so a tap on it
-    /// does not take it from the game either), or back to a normal window.
-    pub fn float_above(on: bool) {
+    /// does not take it from the game either), and out of the task switcher.
+    pub fn float_above() {
         if let Some(window) = ours() {
-            // SAFETY: changes a style bit of our own window.
+            // SAFETY: changes style bits of our own window.
             unsafe {
                 let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
-                let bit = WS_EX_NOACTIVATE as isize;
-                let style = if on { style | bit } else { style & !bit };
-                SetWindowLongPtrW(window, GWL_EXSTYLE, style);
-                if on && IsIconic(window) != 0 {
-                    ShowWindow(window, SW_SHOWNOACTIVATE);
-                }
+                let bits = (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize;
+                SetWindowLongPtrW(window, GWL_EXSTYLE, style | bits);
             }
         }
-        topmost(on);
+        order(HWND_TOPMOST);
     }
 
-    /// Puts our window in front, above all others if `stay`. Only calls that return even
-    /// when the program in front is not answering.
-    pub fn to_front(stay: bool) {
+    /// Puts our window in front. Only calls that return even when the program in front is
+    /// not answering.
+    pub fn to_front() {
         // Windows only lets the process that had the last input take the foreground.
         claim_foreground();
-        topmost(stay);
+        order(HWND_NOTOPMOST);
         if let Some(window) = ours() {
             // SAFETY: our own window.
             unsafe { SetForegroundWindow(window) };
@@ -310,41 +302,6 @@ mod os {
             keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
         }
     }
-
-    pub fn exclusive_full_screen() -> bool {
-        let mut state = 0;
-        // SAFETY: `state` is a local the call writes to.
-        let ok = unsafe { SHQueryUserNotificationState(&mut state) } >= 0;
-        ok && state == QUNS_RUNNING_D3D_FULL_SCREEN
-    }
-
-    fn show(window: usize, how: i32) {
-        // SAFETY: stale handles make the call fail.
-        unsafe { ShowWindowAsync(window as *mut c_void, how) };
-    }
-
-    pub fn minimize(window: usize) {
-        show(window, SW_MINIMIZE);
-    }
-
-    pub fn restore(window: usize) {
-        show(window, SW_RESTORE);
-    }
-
-    pub fn topmost(on: bool) {
-        order(if on { HWND_TOPMOST } else { HWND_NOTOPMOST });
-    }
-
-    pub fn activate(window: usize) {
-        // SAFETY: stale handles make the call fail.
-        unsafe { SetForegroundWindow(window as *mut c_void) };
-    }
-
-    pub fn behind(window: usize) {
-        if window != 0 {
-            order(window as *mut c_void);
-        }
-    }
 }
 
 #[cfg(not(windows))]
@@ -352,19 +309,12 @@ mod os {
     pub fn foreground() -> usize {
         0
     }
-    pub fn activate(_: usize) {}
     pub fn in_front() -> Option<bool> {
         None
     }
-    pub fn exclusive_full_screen() -> bool {
-        false
-    }
-    pub fn minimize(_: usize) {}
-    pub fn to_front(_: bool) {}
-    pub fn float_above(_: bool) {}
-    pub fn round_corners(_: Option<(u32, u32, u32)>) {}
-    pub fn restore(_: usize) {}
-    pub fn behind(_: usize) {}
+    pub fn to_front() {}
+    pub fn float_above() {}
+    pub fn round_corners(_: u32, _: u32, _: u32) {}
 }
 
 #[cfg(test)]
