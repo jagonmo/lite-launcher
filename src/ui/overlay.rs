@@ -17,7 +17,6 @@ pub(super) struct Overlay {
 #[derive(Clone, Copy)]
 pub(super) struct Attempt {
     pub(super) minimized: bool,
-    pub(super) in_front: bool,
 }
 
 /// Where the window goes: a card as wide as the panel at the right of the screen.
@@ -102,28 +101,18 @@ impl App {
             WindowPos::Positioned(screen.x() + x),
             WindowPos::Positioned(screen.y() + y),
         );
-        window.show();
-        window.restore();
         os::round_corners(Some((w, h, (28.0 * sc).round() as u32)));
-        os::to_front(true);
-        let mut minimized = exclusive;
-        if os::in_front() == Some(false) {
-            // Still behind: move the game out of the way.
-            os::minimize(game);
-            minimized = true;
+        if exclusive {
             os::to_front(true);
+        } else {
+            // Without taking the focus: the game stays on screen behind the panel.
+            os::float_above(true);
         }
-        if let Some(o) = self.overlay.as_mut() {
-            o.minimized = minimized;
-        }
-        let attempt = Attempt {
-            minimized,
-            in_front: os::in_front() != Some(false),
-        };
-        self.overlay_attempt = Some(attempt);
+        self.overlay_attempt = Some(Attempt {
+            minimized: exclusive,
+        });
         buttons::note(&format!(
-            "panel over window {game:#x}: exclusive={exclusive} minimized={minimized} in_front={}",
-            attempt.in_front
+            "panel over window {game:#x}: exclusive={exclusive}"
         ));
     }
 
@@ -132,13 +121,15 @@ impl App {
         let Some(o) = self.overlay.take() else { return };
         sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0");
         self.close_panel();
-        os::topmost(false);
+        os::float_above(false);
         os::round_corners(None);
-        if back {
-            if o.minimized {
-                os::restore(o.game);
-            }
+        if back && o.minimized {
+            os::restore(o.game);
             os::activate(o.game);
+        }
+        // Behind the game before growing to the whole screen, so it never covers it.
+        if back {
+            os::behind(o.game);
         }
         let _ = self
             .canvas
@@ -169,9 +160,10 @@ mod os {
         SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible,
-        SetForegroundWindow, SetWindowPos, ShowWindowAsync, HWND_NOTOPMOST, HWND_TOPMOST,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_MINIMIZE, SW_RESTORE,
+        FindWindowExW, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
+        IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        ShowWindowAsync, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_SHOWWINDOW, SW_MINIMIZE, SW_RESTORE, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE,
     };
 
     /// Our visible window.
@@ -237,6 +229,24 @@ mod os {
         Some(process == unsafe { GetCurrentProcessId() })
     }
 
+    /// Keeps our window above the others without ever giving it the focus (so a tap on it
+    /// does not take it from the game either), or back to a normal window.
+    pub fn float_above(on: bool) {
+        if let Some(window) = ours() {
+            // SAFETY: changes a style bit of our own window.
+            unsafe {
+                let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+                let bit = WS_EX_NOACTIVATE as isize;
+                let style = if on { style | bit } else { style & !bit };
+                SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+                if on && IsIconic(window) != 0 {
+                    ShowWindow(window, SW_SHOWNOACTIVATE);
+                }
+            }
+        }
+        topmost(on);
+    }
+
     /// Puts our window in front, above all others if `stay`. Only calls that return even
     /// when the program in front is not answering.
     pub fn to_front(stay: bool) {
@@ -299,7 +309,6 @@ mod os {
     pub fn foreground() -> usize {
         0
     }
-    pub fn topmost(_: bool) {}
     pub fn activate(_: usize) {}
     pub fn in_front() -> Option<bool> {
         None
@@ -309,6 +318,7 @@ mod os {
     }
     pub fn minimize(_: usize) {}
     pub fn to_front(_: bool) {}
+    pub fn float_above(_: bool) {}
     pub fn round_corners(_: Option<(u32, u32, u32)>) {}
     pub fn restore(_: usize) {}
     pub fn behind(_: usize) {}
