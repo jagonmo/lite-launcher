@@ -100,6 +100,10 @@ impl App {
                     self.canvas.window_mut().restore();
                     os::to_front();
                     self.fit_screen();
+                    // Windows does not always report the focus after an exclusive full
+                    // screen game, and without it nothing is drawn: a black screen.
+                    self.focus_regained();
+                    buttons::note(&format!("front now: {}", crate::screen::front_name()));
                 }
             }
             self.dirty = true;
