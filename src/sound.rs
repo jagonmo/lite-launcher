@@ -4,6 +4,8 @@
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
 
 pub const HEARTBEAT: &[u8] = include_bytes!("../assets/heartbeat.wav");
+/// A dry clack, for the cartridge that goes in when a game starts.
+pub const CARTRIDGE: &[u8] = include_bytes!("../assets/cartridge.wav");
 
 pub struct Wav {
     pub rate: i32,
@@ -101,6 +103,14 @@ mod tests {
         assert!((1000..7000).contains(&peak), "peak {peak}");
         assert_eq!(w.samples[0], 0);
         assert!(w.samples[w.samples.len() - 1].unsigned_abs() < 20);
+    }
+
+    #[test]
+    fn embedded_cartridge_is_short() {
+        let w = parse_wav(CARTRIDGE).expect("valid wav");
+        assert_eq!((w.rate, w.channels), (32000, 1));
+        assert!(w.samples.len() < w.rate as usize / 4);
+        assert!(w.samples.iter().any(|s| s.unsigned_abs() > 1000));
     }
 
     #[test]

@@ -88,7 +88,7 @@ impl App {
             return;
         }
         if click && self.settings.boot_sound {
-            if let (Some(audio), Some(wav)) = (&self.audio, sound::parse_wav(sound::HEARTBEAT)) {
+            if let (Some(audio), Some(wav)) = (&self.audio, sound::parse_wav(sound::CARTRIDGE)) {
                 self.playing = sound::play(audio, &wav);
             }
         }
