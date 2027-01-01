@@ -3,6 +3,9 @@
 //! list has to be kept up to date; `keep.txt` (next to games.json, one program per line)
 //! saves anything the rules get wrong. Services are not touched (that takes admin rights).
 
+/// Home-app tools that bring LiteGame up in the Xbox full screen experience.
+const HOME_APPS: [&str; 2] = ["anyfse.exe", "anyfse.service.exe"];
+
 /// Parts of Windows that a console does without.
 const NOT_NEEDED: [&str; 6] = [
     "phoneexperiencehost.exe",
