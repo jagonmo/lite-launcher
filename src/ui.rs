@@ -399,6 +399,8 @@ pub struct App {
     pub settings: Settings,
     loader: Loader,
     pending: HashSet<String>,
+    /// When to redraw after an image could not be uploaded.
+    retry_at: Option<Instant>,
     fallback: HashSet<String>,
     missing: HashSet<String>,
     size: (u32, u32),
@@ -557,6 +559,7 @@ impl App {
             settings,
             loader,
             pending: HashSet::new(),
+            retry_at: None,
             fallback: HashSet::new(),
             missing: HashSet::new(),
             size: (0, 0),
@@ -801,6 +804,7 @@ impl App {
         wall.into_iter()
             .chain(self.panel_wake())
             .chain(self.splash_wake())
+            .chain(self.retry_at)
             .min()
     }
 
@@ -1578,6 +1582,18 @@ impl App {
         self.bt = None;
     }
 
+    /// The graphics device was reset (a game took the screen): every texture is redone.
+    pub fn graphics_reset(&mut self) {
+        self.arts.clear();
+        self.texts.clear();
+        self.shapes.clear();
+        self.pending.clear();
+        self.bg_key = None;
+        self.bg_prev = None;
+        self.load_wallpaper();
+        self.dirty = true;
+    }
+
     fn release_memory(&mut self) {
         self.released = true;
         self.arts.clear();
@@ -1642,6 +1658,10 @@ impl App {
         self.poll_bt();
         self.poll_metrics();
         self.poll_splash();
+        if self.focused && self.retry_at.is_some_and(|t| t <= Instant::now()) {
+            self.retry_at = None;
+            self.dirty = true;
+        }
         if !self.focused
             && !self.released
             && self
@@ -1683,9 +1703,15 @@ impl App {
             if !self.focused && !self.booting() {
                 continue; // memory was released for the game; it is requested again on return
             }
-            match img.and_then(|i| upload(&self.tc, &i)) {
-                Some(t) => {
+            match img.map(|i| upload(&self.tc, &i)) {
+                Some(Some(t)) => {
                     self.arts.insert(key.clone(), t);
+                }
+                // The graphics device refused it, as happens while a game holds the screen
+                // in exclusive mode: not a missing image, ask again shortly.
+                Some(None) => {
+                    self.retry_at = Some(Instant::now() + Duration::from_secs(1));
+                    continue;
                 }
                 None => {
                     self.missing.insert(key.clone());
