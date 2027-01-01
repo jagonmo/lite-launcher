@@ -162,6 +162,13 @@ impl App {
             if until <= Instant::now() {
                 self.redraw_until = None;
                 crate::buttons::note(&format!("front after: {}", screen::front_name()));
+                // A game in exclusive full screen keeps its mode until it is minimized, so
+                // the first attempt to go back to the screen's own may have been refused.
+                if super::overlay::os::in_front() != Some(false) {
+                    self.restore_display();
+                    self.fitted = None;
+                    self.fit_screen();
+                }
             }
         }
         if self.tidy_at.is_some_and(|t| t <= Instant::now()) {
