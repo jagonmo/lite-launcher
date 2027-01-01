@@ -148,9 +148,56 @@ fn uri_command(uri: &str) -> Command {
     c
 }
 
+/// Set while Explorer runs only so that a Store app could be opened.
+#[cfg(windows)]
+static BORROWED_SHELL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the desktop was started just for a Store app; asking forgets it.
+#[cfg(windows)]
+pub fn take_borrowed_shell() -> bool {
+    BORROWED_SHELL.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Store apps (the Xbox app, Game Pass games) cannot be opened without the desktop shell,
+/// which console mode closes ("Class not registered"). Starts it first, then the app.
+/// Returns `false` when that is not the case and the app can be opened as usual.
+#[cfg(windows)]
+fn open_with_borrowed_shell(program: &str, args: &[String]) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetShellWindow;
+    // SAFETY: only returns a window handle, null when no desktop shell runs.
+    let no_shell = || unsafe { GetShellWindow() }.is_null();
+    let store_app = program.eq_ignore_ascii_case("explorer.exe")
+        && args
+            .first()
+            .is_some_and(|a| a.starts_with(r"shell:AppsFolder"));
+    if !store_app || !no_shell() {
+        return false;
+    }
+    let args = args.to_vec();
+    std::thread::spawn(move || {
+        BORROWED_SHELL.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = spawn_detached(Command::new("explorer.exe"));
+        for _ in 0..40 {
+            if !no_shell() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        // The shell needs a moment more before it can start apps.
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let mut app = Command::new("explorer.exe");
+        app.args(&args);
+        let _ = spawn_detached(app);
+    });
+    true
+}
+
 /// Runs a program, shortcut or command added by the user.
 #[cfg(windows)]
 pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bool {
+    if open_with_borrowed_shell(program, args) {
+        return true;
+    }
     use std::os::windows::process::CommandExt;
     const ERROR_ELEVATION_REQUIRED: i32 = 740;
     let dir = workdir_for(program, workdir);

@@ -757,7 +757,8 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
         /// Only without a desktop, so that choosing desktop mode is respected.
         pub fn tidy(&mut self) {
             // SAFETY: only returns a window handle, null when no desktop shell runs.
-            if unsafe { GetShellWindow() }.is_null() {
+            let borrowed = crate::platform::take_borrowed_shell();
+            if borrowed || unsafe { GetShellWindow() }.is_null() {
                 self.set_console(true);
             }
         }
@@ -776,6 +777,8 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
                     self.volume_keys = listen_volume(self.tx.clone());
                 }
             } else {
+                // Chosen by the user: it is no longer on loan.
+                crate::platform::take_borrowed_shell();
                 if let Some(thread) = self.volume_keys.take() {
                     // SAFETY: posts a message; it fails harmlessly if the thread is gone.
                     unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
