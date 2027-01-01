@@ -1,0 +1,201 @@
+//! The game left running behind the launcher: a card with its last picture to go back to it.
+
+use super::*;
+use crate::screen;
+
+/// How often the game's window is checked while the launcher is in front.
+const CHECK: Duration = Duration::from_secs(2);
+/// A return later than this without the ROG button means the game has ended.
+const STARTING: Duration = Duration::from_secs(15);
+/// Key of the picture among the textures.
+const SHOT: &str = "running:shot";
+
+pub(super) struct Running {
+    /// The game's id in the library.
+    pub(super) id: String,
+    /// Its window; zero until the launcher is called from it.
+    window: usize,
+    shot: Option<RgbaImage>,
+    since: Instant,
+}
+
+impl App {
+    pub(super) fn track_game(&mut self, game: usize) {
+        self.arts.remove(SHOT);
+        self.resume_open = false;
+        self.running = Some(Running {
+            id: self.games[game].id.clone(),
+            window: 0,
+            shot: None,
+            since: Instant::now(),
+        });
+    }
+
+    /// Notes which window the game is in and what it shows, before the launcher covers it.
+    pub(super) fn remember_game(&mut self, window: usize) {
+        let Some(r) = self.running.as_mut() else {
+            return;
+        };
+        if window == 0 || screen::is_ours(window) {
+            return;
+        }
+        r.window = window;
+        if let Some(shot) = screen::capture() {
+            r.shot = Some(shot);
+            self.arts.remove(SHOT);
+        }
+    }
+
+    pub(super) fn running_alive(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|r| screen::alive(r.window))
+    }
+
+    /// Brings the launcher up from a game, at the screen's own resolution.
+    pub(super) fn show_launcher(&mut self) {
+        self.close_splash();
+        self.close_panel();
+        self.menu = None;
+        if self.display_changed.take().is_some() {
+            self.restore_display();
+        }
+        self.screen = Screen::Home;
+        self.resume_open = self.running_alive();
+        self.dirty = true;
+    }
+
+    pub(super) fn resume_game(&mut self) {
+        self.resume_open = false;
+        let Some(window) = self.running.as_ref().map(|r| r.window) else {
+            return;
+        };
+        if self.apply_game_display() {
+            self.display_changed = Some(Instant::now());
+        }
+        screen::switch_to(window);
+        self.dirty = true;
+    }
+
+    /// Forgets a game that has closed.
+    pub(super) fn poll_running(&mut self) {
+        let ended = self.running.as_ref().is_some_and(|r| {
+            if r.window != 0 {
+                !screen::alive(r.window)
+            } else {
+                self.focused && self.overlay.is_none() && r.since.elapsed() >= STARTING
+            }
+        });
+        if ended {
+            self.running = None;
+            self.resume_open = false;
+            self.arts.remove(SHOT);
+            self.dirty = true;
+        }
+    }
+
+    pub(super) fn running_wake(&self) -> Option<Instant> {
+        self.running
+            .as_ref()
+            .filter(|r| self.focused && r.window != 0)
+            .map(|_| Instant::now() + CHECK)
+    }
+
+    /// Where the card's Resume and Hide buttons are, and the card itself.
+    pub(super) fn draw_resume(&mut self, l: &Lay) {
+        if !self.resume_open || self.screen != Screen::Home || self.panel.is_some() {
+            return;
+        }
+        let Some(r) = self.running.as_ref() else {
+            return;
+        };
+        let game = self.games.iter().position(|g| g.id == r.id);
+        let name = game.map_or_else(String::new, |i| self.games[i].name.clone());
+        let sc = l.sc;
+        self.hits.clear();
+        fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, BG, 0.78);
+
+        let (cw, ch) = ((1000.0 * sc).round(), (780.0 * sc).round());
+        let (cx, cy) = (((l.w - cw) / 2.0).round(), ((l.h - ch) / 2.0).round());
+        let card = self.shape(format!("rr:{cw:.0}x{ch:.0}:run"), || {
+            gfx::round_rect(cw as u32, ch as u32, 28.0 * sc)
+        });
+        self.draw_shape(&card, cx, cy, cw, ch, 1.0, (18, 20, 28));
+
+        // The last picture of the game, or its cover when the screen could not be read.
+        let (bw, bh) = (cw - 80.0 * sc, 540.0 * sc);
+        let (bx, by) = (cx + 40.0 * sc, cy + 36.0 * sc);
+        if !self.arts.contains_key(SHOT) {
+            let shot = self.running.as_ref().and_then(|r| r.shot.as_ref());
+            if let Some(t) = shot.and_then(|s| upload(&self.tc, s)) {
+                self.arts.insert(SHOT.to_string(), t);
+            }
+        }
+        if let Some(t) = self.arts.get_mut(SHOT) {
+            let k = (bw / t.w as f32).min(bh / t.h as f32);
+            let (w, h) = (t.w as f32 * k, t.h as f32 * k);
+            let (x, y) = (bx + (bw - w) / 2.0, by + (bh - h) / 2.0);
+            blit(&mut self.canvas, t, x, y, w, h, 1.0, WHITE);
+        } else if let Some(game) = game {
+            let (w, h) = ((360.0 * sc).round(), bh.round());
+            let key = self.art(Kind::Cover, game, w, h, 16.0 * sc);
+            if let Some(t) = self.arts.get_mut(&key) {
+                blit(
+                    &mut self.canvas,
+                    t,
+                    bx + (bw - w) / 2.0,
+                    by,
+                    w,
+                    h,
+                    1.0,
+                    WHITE,
+                );
+            }
+        }
+
+        let title = if name.is_empty() {
+            self.s.running.to_string()
+        } else {
+            format!("{} · {name}", self.s.running)
+        };
+        let title = self.fit(&title, 36.0 * sc, bw);
+        self.draw_text(
+            &title,
+            36.0 * sc,
+            false,
+            None,
+            bx,
+            by + bh + 22.0 * sc,
+            WHITE,
+            1.0,
+        );
+
+        let acc = self.settings.accent;
+        let (pw, ph) = ((300.0 * sc).round(), (72.0 * sc).round());
+        let y = cy + ch - ph - 26.0 * sc;
+        let buttons = [
+            (self.s.resume, acc, Hit::Resume),
+            (self.s.hide, (52, 58, 76), Hit::HideResume),
+        ];
+        for (i, (label, color, hit)) in buttons.into_iter().enumerate() {
+            let x = cx + cw / 2.0 - pw - 12.0 * sc + i as f32 * (pw + 24.0 * sc);
+            let pill = self.shape(format!("pill:{pw:.0}x{ph:.0}"), || {
+                gfx::round_rect(pw as u32, ph as u32, ph / 2.0)
+            });
+            self.draw_shape(&pill, x, y, pw, ph, 1.0, color);
+            let text = format!("{}  {label}", if i == 0 { "A" } else { "B" });
+            let (tw, th) = self.text_size(&text, 32.0 * sc, true);
+            let (tx, ty) = (x + (pw - tw) / 2.0, y + (ph - th) / 2.0);
+            self.draw_text(&text, 32.0 * sc, true, None, tx, ty, WHITE, 1.0);
+            self.hits.push((hit, (x, y, pw, ph)));
+        }
+    }
+
+    /// For `--screenshot --resume`.
+    pub fn test_open_resume(&mut self) {
+        if let Some(&game) = self.recents.first() {
+            self.track_game(game);
+            self.resume_open = true;
+        }
+    }
+}

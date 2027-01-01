@@ -1,6 +1,6 @@
-//! Frame rate limit for games through AMD's driver library (ADLX), the same switch as
-//! Radeon Software. It uses Frame Rate Target Control, or Chill with equal minimum and
-//! maximum where that is missing. Vtable positions come from AMD's ADLX headers.
+//! Earlier builds limited the frame rate of games through AMD's driver library (ADLX). This
+//! only puts the driver back if such a limit was left behind. Vtable positions come from AMD's
+//! ADLX headers.
 
 /// What the driver had before LiteGame set a limit, so it can be put back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,11 +13,6 @@ pub struct Saved {
 }
 
 impl Saved {
-    fn to_text(self) -> String {
-        let (c, e) = (u8::from(self.chill), u8::from(self.enabled));
-        format!("{c} {e} {} {}", self.min, self.max)
-    }
-
     fn parse(text: &str) -> Option<Saved> {
         let mut it = text.split_whitespace().map(str::parse::<i32>);
         let mut next = || it.next()?.ok();
@@ -35,19 +30,7 @@ fn file() -> std::path::PathBuf {
     crate::platform::config_dir_in_use().join("fps-limit.txt")
 }
 
-/// Limits games to `fps`. Does nothing without a supported AMD GPU.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub fn limit(fps: u32) {
-    // Keep the oldest saved state if a limit is already in place.
-    let kept = std::fs::read_to_string(file()).ok();
-    if let Some(before) = sys::set(fps) {
-        if kept.as_deref().and_then(Saved::parse).is_none() {
-            let _ = std::fs::write(file(), before.to_text());
-        }
-    }
-}
-
-/// Puts back what was there before `limit`. Does nothing if no limit was set.
+/// Puts back what was there before the limit. Does nothing if no limit was set.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn restore() {
     let Some(saved) = std::fs::read_to_string(file())
@@ -61,22 +44,10 @@ pub fn restore() {
     }
 }
 
-/// Whether this computer has a limiter we can drive.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub fn available() -> bool {
-    sys::available()
-}
-
 #[cfg(not(windows))]
 mod sys {
     use super::Saved;
-    pub fn set(_: u32) -> Option<Saved> {
-        None
-    }
     pub fn put_back(_: Saved) -> bool {
-        false
-    }
-    pub fn available() -> bool {
         false
     }
 }
@@ -99,23 +70,12 @@ mod sys {
     const SERVICES_FRTC: usize = 9;
     const IS_SUPPORTED: usize = 3;
     const IS_ENABLED: usize = 4;
-    const GET_RANGE: usize = 5;
-    const FRTC_GET: usize = 6;
     const FRTC_ENABLE: usize = 7;
     const FRTC_SET: usize = 8;
     const CHILL_GET_MIN: usize = 6;
-    const CHILL_GET_MAX: usize = 7;
     const CHILL_ENABLE: usize = 8;
     const CHILL_SET_MIN: usize = 9;
     const CHILL_SET_MAX: usize = 10;
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct Range {
-        min: i32,
-        max: i32,
-        step: i32,
-    }
 
     /// Function `n` of the object's vtable.
     ///
@@ -160,19 +120,6 @@ mod sys {
             type Set = unsafe extern "system" fn(Obj, u8) -> i32;
             // SAFETY: a boolean setter of a live interface.
             unsafe { method::<Set>(self.0, n)(self.0, u8::from(on)) <= 2 }
-        }
-
-        fn clamp(&self, fps: u32) -> i32 {
-            type Get = unsafe extern "system" fn(Obj, *mut Range) -> i32;
-            let mut r = Range::default();
-            // SAFETY: `r` matches ADLX_IntRange.
-            let ok = unsafe { method::<Get>(self.0, GET_RANGE)(self.0, &mut r) } == 0;
-            let fps = i32::try_from(fps).unwrap_or(i32::MAX);
-            if ok && r.min <= r.max {
-                fps.clamp(r.min, r.max)
-            } else {
-                fps
-            }
         }
     }
 
@@ -236,34 +183,6 @@ mod sys {
         }
     }
 
-    pub fn available() -> bool {
-        limiter().is_some()
-    }
-
-    pub fn set(fps: u32) -> Option<Saved> {
-        let (it, chill) = limiter()?;
-        let enabled = it.flag(IS_ENABLED);
-        let v = it.clamp(fps);
-        let (before, done) = if chill {
-            let (min, max) = (it.int(CHILL_GET_MIN), it.int(CHILL_GET_MAX));
-            let on = it.enable(CHILL_ENABLE, true);
-            // The order keeps minimum <= maximum at every step.
-            it.put(CHILL_SET_MIN, v.min(min));
-            let done = on && it.put(CHILL_SET_MAX, v) && it.put(CHILL_SET_MIN, v);
-            ((min, max), done)
-        } else {
-            let old = it.int(FRTC_GET);
-            let done = it.enable(FRTC_ENABLE, true) && it.put(FRTC_SET, v);
-            ((old, old), done)
-        };
-        done.then_some(Saved {
-            chill,
-            enabled,
-            min: before.0,
-            max: before.1,
-        })
-    }
-
     pub fn put_back(s: Saved) -> bool {
         let Some((it, chill)) = limiter() else {
             return false;
@@ -288,14 +207,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saved_state_survives_the_file() {
+    fn reads_the_saved_state() {
         let s = Saved {
             chill: true,
             enabled: false,
             min: 40,
             max: 120,
         };
-        assert_eq!(Saved::parse(&s.to_text()), Some(s));
+        assert_eq!(Saved::parse("1 0 40 120"), Some(s));
         assert_eq!(Saved::parse("1 0 40"), None);
     }
 }

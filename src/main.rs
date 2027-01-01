@@ -16,6 +16,7 @@ mod input;
 mod library;
 mod metrics;
 mod platform;
+mod screen;
 mod settings;
 mod sound;
 mod state;
@@ -704,6 +705,9 @@ fn main() {
                 Some("keyboard") => app.test_open_wifi(true),
                 _ => {}
             }
+        }
+        if has("--resume") {
+            app.test_open_resume();
         }
         if has("--splash") {
             app.test_open_splash();

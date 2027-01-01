@@ -37,6 +37,7 @@ mod game_menu;
 mod keyboard;
 mod overlay;
 mod panel;
+mod running;
 mod settings_view;
 mod splash;
 mod touch;
@@ -359,6 +360,9 @@ pub enum Hit {
     Status,
     /// Row of the file browser.
     BrowserRow(usize),
+    /// Buttons of the running game's card.
+    Resume,
+    HideResume,
     /// Bottom bar button (can be pressed with the mouse or touch screen).
     Foot(Btn),
 }
@@ -454,6 +458,9 @@ pub struct App {
     sound_played: bool,
     splash: Option<splash::Splash>,
     overlay: Option<overlay::Overlay>,
+    /// The game launched last, while it may still be open, and whether its card is shown.
+    running: Option<running::Running>,
+    resume_open: bool,
     overlay_attempt: Option<overlay::Attempt>,
     button_ch: (
         Sender<crate::buttons::Press>,
@@ -605,6 +612,8 @@ impl App {
             sound_played: false,
             splash: None,
             overlay: None,
+            running: None,
+            resume_open: false,
             overlay_attempt: None,
             button_ch: std::sync::mpsc::channel(),
             display_changed: None,
@@ -813,6 +822,7 @@ impl App {
             .chain(self.retry_at)
             .chain(self.audio_wake())
             .chain(self.overlay_wake())
+            .chain(self.running_wake())
             .min()
     }
 
@@ -978,6 +988,7 @@ impl App {
 
     /// X button (□ / Y on Nintendo), X key or right click: close the focused store.
     pub fn secondary(&mut self) {
+        self.resume_open = false;
         if self.splash.is_some() {
             return;
         }
@@ -1306,6 +1317,14 @@ impl App {
             return;
         }
         let hit = self.hit_at(wx, wy);
+        if self.resume_open && self.panel.is_none() {
+            match hit {
+                Some((Hit::Resume, _)) => self.resume_game(),
+                Some((Hit::HideResume, _)) => self.back(false),
+                _ => {}
+            }
+            return;
+        }
         if self.panel.is_some() {
             match hit {
                 Some((Hit::PanelTab(i), _)) => self.show_tab(i),
@@ -1365,6 +1384,7 @@ impl App {
     }
 
     pub fn toggle_settings(&mut self) {
+        self.resume_open = false;
         if self.splash.is_some() {
             return;
         }
@@ -1460,6 +1480,9 @@ impl App {
         if self.panel.is_some() {
             return self.panel_confirm();
         }
+        if self.resume_open {
+            return self.resume_game();
+        }
         if self.menu.is_some() {
             return self.menu_confirm();
         }
@@ -1486,6 +1509,10 @@ impl App {
         }
         if self.panel.is_some() {
             return self.close_panel();
+        }
+        if std::mem::take(&mut self.resume_open) {
+            self.dirty = true;
+            return;
         }
         if self.menu.is_some() {
             return self.close_menu();
@@ -1514,6 +1541,9 @@ impl App {
         if self.panel.is_some() {
             return self.panel_step(d);
         }
+        if self.resume_open {
+            return;
+        }
         if self.menu.is_some() {
             return self.menu_step(d);
         }
@@ -1532,6 +1562,10 @@ impl App {
         let Some(g) = self.focused_game().cloned() else {
             return;
         };
+        // Already open: go back to it instead of starting it again.
+        if self.running.as_ref().is_some_and(|r| r.id == g.id) && self.running_alive() {
+            return self.resume_game();
+        }
         if cfg!(windows) && g.platform == "Steam" && !crate::platform::steam_active() {
             self.steam_launched = true;
         }
@@ -1679,6 +1713,7 @@ impl App {
         self.poll_metrics();
         self.poll_splash();
         self.close_idle_audio();
+        self.poll_running();
         if self.focused && self.retry_at.is_some_and(|t| t <= Instant::now()) {
             self.retry_at = None;
             self.dirty = true;
@@ -2330,6 +2365,7 @@ impl App {
         if self.settings.boot_animation && t < T_UI + 0.2 {
             self.draw_boot(&l, t);
         }
+        self.draw_resume(&l);
         self.draw_splash(&l);
         self.canvas.present();
     }

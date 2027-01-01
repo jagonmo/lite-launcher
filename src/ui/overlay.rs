@@ -54,13 +54,23 @@ impl App {
                 // open the panel behind the game.
                 Press::Menu if os::in_front().unwrap_or(self.focused) => self.toggle_panel(),
                 Press::Menu => self.open_overlay(),
+                // The ROG button goes to the launcher and, from there, back to the game.
                 Press::Home => {
-                    self.close_overlay(false);
-                    self.close_panel();
-                    if !os::in_front().unwrap_or(self.focused) {
-                        self.canvas.window_mut().restore();
-                        os::to_front(false);
+                    if self.overlay.is_some() {
+                        self.close_overlay(false);
+                    } else if os::in_front().unwrap_or(self.focused) {
+                        if self.running_alive() {
+                            self.resume_game();
+                        } else {
+                            self.close_panel();
+                        }
+                        continue;
+                    } else {
+                        self.remember_game(os::foreground());
                     }
+                    self.show_launcher();
+                    self.canvas.window_mut().restore();
+                    os::to_front(false);
                 }
             }
             self.dirty = true;
@@ -91,6 +101,7 @@ impl App {
         let sc = Lay::new(sw as f32, sh as f32, false).sc;
         let (x, y, w, h) = place(sw, sh, sc, panel::PANEL_W);
         let game = os::foreground();
+        self.remember_game(game);
         // Nothing can be drawn over exclusive full screen.
         let exclusive = os::exclusive_full_screen();
         if exclusive {
