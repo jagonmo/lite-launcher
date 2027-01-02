@@ -119,8 +119,9 @@ first change; Unity keeps the choice in the registry. Fallout 3, New Vegas and 4
 Skyrim are switched too, at the game resolution, in their `My Games` settings (copied the same
 way); LiteGame takes the frame off their window and, unless the program already has
 compatibility options, sets the one to ignore display scaling. Any other game that minimizes
-when the panel opens gets Alt+Enter once you go back to it, and on its next starts
-(`alt-enter.json`); if that does not help, it is not tried again. Power chooses between sleep,
+when the panel opens is remembered in `game-windows.json`: the next time the panel leaves it the
+focus (so it may keep reading the controller) and, if it still minimizes or was in exclusive full
+screen, it gets Alt+Enter once you go back to it and on its next starts. Power chooses between sleep,
 restart and shut down. On Windows, LiteGame starts afresh (without the boot animation) once a game
 closes. **Switch to desktop** brings Explorer back, leaves Windows' Xbox mode if it is on (as Win+F11
 does), puts a **LiteGame** shortcut on the desktop and closes LiteGame. The shortcut (or a restart)
@@ -197,7 +198,7 @@ every time. Everything is reloaded when you return; the library is rescanned in 
 
 ## Stores
 
-Next to the title there are small icons for the installed stores (on Windows: Steam, Epic Games,
+At the top left there are small icons for the installed stores (on Windows: Steam, Epic Games,
 the Xbox app, GOG Galaxy, EA app, Ubisoft Connect, GeForce NOW, Battle.net and Amazon Games; on Linux: Steam). Move up from "Continue playing" to reach them:
 
 - **A / Enter / click:** opens the store (Steam in Big Picture mode, comfortable with a controller).

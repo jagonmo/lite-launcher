@@ -2867,10 +2867,7 @@ impl App {
         let sc = l.sc;
         let p = intro(ui_t, T_UI, 0.45);
         let dy = -18.0 * sc * (1.0 - p);
-        let s = self.s;
-        self.draw_text(s.home, 40.0 * sc, true, None, l.m, 40.0 * sc + dy, WHITE, p);
-        let (title_w, _) = self.text_size(s.home, 40.0 * sc, true);
-        self.draw_stores(l.m + title_w + 44.0 * sc, 64.0 * sc + dy, sc, p);
+        self.draw_stores(l.m, 64.0 * sc + dy, sc, p);
 
         // Right to left: battery %, battery, Wi-Fi, Bluetooth, clock.
         let mut x = l.w - l.m;

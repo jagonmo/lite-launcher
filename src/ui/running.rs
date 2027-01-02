@@ -1,6 +1,7 @@
 //! The game left running behind the launcher: its large card offers to go back to it.
 
 use super::*;
+use crate::borderless::care;
 use crate::controls::Cmd;
 use crate::screen;
 
@@ -34,15 +35,6 @@ fn is_litegame(program: &str) -> bool {
     std::env::current_exe().is_ok_and(|e| name(&e.to_string_lossy()) == name(program))
 }
 
-/// Whether the game has to be taken out of exclusive full screen with Alt+Enter.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Windowing {
-    No,
-    /// At the next chance.
-    Wanted,
-    Done,
-}
-
 pub(super) struct Running {
     /// The game's id in the library.
     pub(super) id: String,
@@ -53,7 +45,14 @@ pub(super) struct Running {
     framed: usize,
     /// How many checks in a row that window has been in front.
     steady: u32,
-    windowing: Windowing,
+    /// See `borderless::care`.
+    care: u64,
+    /// Alt+Enter was pressed in this session.
+    pressed: bool,
+    /// It was just seen minimizing: it is in exclusive full screen whatever Windows says.
+    surely_exclusive: bool,
+    /// It was in exclusive full screen when the panel last opened.
+    was_exclusive: bool,
     /// It was asked to close; asking again ends its process.
     closing: bool,
     /// When the game was first seen gone.
@@ -69,11 +68,10 @@ impl App {
             since: Instant::now(),
             framed: 0,
             steady: 0,
-            windowing: if crate::borderless::alt_enter(&self.games[game].id) == Some(true) {
-                Windowing::Wanted
-            } else {
-                Windowing::No
-            },
+            care: crate::borderless::care_of(&self.games[game].id),
+            pressed: false,
+            surely_exclusive: false,
+            was_exclusive: false,
             closing: false,
             gone_since: None,
         });
@@ -232,43 +230,52 @@ impl App {
             if known {
                 crate::borderless::learn(&r.id, &program);
             }
-            if known || r.windowing == Windowing::Done {
+            if known || (r.care == care::ALT_ENTER && r.pressed) {
                 screen::fill_screen(window);
             }
             return;
         }
         r.steady = r.steady.saturating_add(1);
-        if r.steady != SETTLED {
+        if r.steady != SETTLED || r.care != care::ALT_ENTER {
             return;
         }
-        let exclusive = super::overlay::os::exclusive();
+        let exclusive = r.surely_exclusive || super::overlay::os::exclusive();
         // A game may also remember the window it was left in.
-        if r.windowing == Windowing::Done || (r.windowing == Windowing::Wanted && !exclusive) {
+        if r.pressed || !exclusive {
             screen::fill_screen(window);
-        } else if r.windowing == Windowing::Wanted && screen::front_game() == Some(true) {
+        } else if screen::front_game() == Some(true) {
             crate::buttons::note("game window: pressing Alt+Enter");
             super::overlay::os::press_alt_enter();
-            (r.windowing, r.steady) = (Windowing::Done, 0);
+            (r.pressed, r.surely_exclusive, r.steady) = (true, false, 0);
         }
     }
 
-    /// The panel made the game minimize, so it was in exclusive full screen: Alt+Enter is
-    /// tried when it is back and in later starts, unless it was of no use.
-    pub(super) fn game_minimized(&mut self) {
-        let Some(r) = self.running.as_mut().filter(|_| self.settings.borderless) else {
-            return;
+    /// Called before the panel opens over the game: whether it may take the focus.
+    pub(super) fn panel_may_take_focus(&mut self) -> bool {
+        let Some(r) = self.running.as_mut() else {
+            return true;
         };
-        if crate::borderless::alt_enter(&r.id) == Some(false) {
+        r.was_exclusive = super::overlay::os::exclusive();
+        r.care == care::NONE
+    }
+
+    /// The panel made the game minimize: more care is taken from now on.
+    pub(super) fn game_minimized(&mut self) {
+        let Some(r) = self.running.as_mut() else {
             return;
-        }
-        let useless = r.windowing == Windowing::Done;
-        r.windowing = if useless {
-            Windowing::No
-        } else {
-            Windowing::Wanted
         };
         r.framed = 0;
-        crate::borderless::set_alt_enter(&r.id, !useless);
+        // Alt+Enter not pressed yet: it is still worth trying.
+        if r.care != care::ALT_ENTER || r.pressed {
+            r.care = care::next(r.care, r.was_exclusive);
+            r.pressed = false;
+            crate::borderless::set_care(&r.id, r.care);
+        }
+        r.surely_exclusive = true;
+        crate::buttons::note(&format!(
+            "game window: care {}, exclusive {}",
+            r.care, r.was_exclusive
+        ));
     }
 
     /// Without the desktop, a game that closes or minimizes can leave nothing at all on
