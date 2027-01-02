@@ -319,6 +319,8 @@ const RELEASE_DELAY: Duration = Duration::from_secs(8);
 /// Favorites shown in the top area: one large plus a 2×2 grid.
 const HERO_FAVORITES: usize = 5;
 
+type Cover = (String, Option<std::path::PathBuf>);
+
 /// The per-game menu (X button): Play, add/remove favorite, arrange favorites.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MenuItem {
@@ -327,6 +329,8 @@ pub enum MenuItem {
     Close,
     Favorite,
     Arrange,
+    /// Pick an image as the cover.
+    Cover,
     /// Remove a game or app added by hand (games.json).
     Remove,
 }
@@ -554,6 +558,8 @@ pub struct App {
     steam_close_ch: (Sender<bool>, Receiver<bool>),
     /// Ids of games whose art has just been downloaded; `None` when the downloads finish.
     art_ch: (Sender<Option<String>>, Receiver<Option<String>>),
+    /// Game id and the cover made from the chosen image, if it could be.
+    cover_ch: (Sender<Cover>, Receiver<Cover>),
     fetching_art: bool,
     /// Store icons that arrive later (index in `stores`).
     icon_ch: (Sender<StoreIcon>, Receiver<StoreIcon>),
@@ -705,6 +711,7 @@ impl App {
             steam_user: false,
             steam_close_ch: std::sync::mpsc::channel(),
             art_ch: std::sync::mpsc::channel(),
+            cover_ch: std::sync::mpsc::channel(),
             fetching_art: false,
             icon_ch: std::sync::mpsc::channel(),
             store_ch: std::sync::mpsc::channel(),
@@ -1638,6 +1645,47 @@ impl App {
         }
     }
 
+    /// Drops what was drawn for a game, so that it is loaded again.
+    fn forget_art(&mut self, id: &str) {
+        let part = format!(":{id}:");
+        self.arts.retain(|k, _| !k.contains(&part));
+        self.missing.retain(|k| !k.contains(&part));
+        self.fallback.retain(|k| !k.contains(&part));
+    }
+
+    /// Makes the chosen image the game's cover, on a thread: images can be large.
+    pub(super) fn choose_cover(&mut self, id: String, image: std::path::PathBuf) {
+        let tx = self.cover_ch.0.clone();
+        let wake = self.wake.clone();
+        std::thread::spawn(move || {
+            let cover = crate::artfetch::choose(&id, &image, &crate::artfetch::root());
+            if tx.send((id, cover)).is_ok() {
+                if let Some(w) = &wake {
+                    w();
+                }
+            }
+        });
+    }
+
+    fn cover_chosen(&mut self, id: &str, cover: Option<std::path::PathBuf>) {
+        let root = crate::artfetch::root();
+        let Some(g) = self.games.iter_mut().find(|g| g.id == id) else {
+            return;
+        };
+        let text = if let Some(cover) = cover {
+            let ours = |p: &std::path::PathBuf| p.starts_with(&root);
+            g.art.hero = g.art.hero.take().filter(|p| !ours(p));
+            g.art.logo = g.art.logo.take().filter(|p| !ours(p));
+            g.art.cover = Some(cover);
+            i18n::fill(self.s.cover_set, &g.name)
+        } else {
+            i18n::fill(self.s.cover_failed, &g.name)
+        };
+        self.forget_art(id);
+        self.set_status(text);
+        self.dirty = true;
+    }
+
     /// Downloads the art that games are missing, one game at a time, on a thread.
     fn fetch_missing_art(&mut self) {
         if self.fetching_art {
@@ -1927,16 +1975,16 @@ impl App {
             }
             self.dirty = true;
         }
+        while let Ok((id, cover)) = self.cover_ch.1.try_recv() {
+            self.cover_chosen(&id, cover);
+        }
         while let Ok(msg) = self.art_ch.1.try_recv() {
             let Some(id) = msg else {
                 self.fetching_art = false;
                 continue;
             };
             // Forget the placeholders drawn for this game and read the new files.
-            let part = format!(":{id}:");
-            self.arts.retain(|k, _| !k.contains(&part));
-            self.missing.retain(|k| !k.contains(&part));
-            self.fallback.retain(|k| !k.contains(&part));
+            self.forget_art(&id);
             self.rescan();
         }
         while let Ok((i, img)) = self.icon_ch.1.try_recv() {

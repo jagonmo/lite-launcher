@@ -81,9 +81,10 @@ The panel has three pages (General, Games, System): LB/RB or Page Up/Down change
 On ASUS handhelds (Windows, full screen) the Command Center button opens the panel, also over a
 running game, and the Armoury Crate button brings LiteGame to the front. Over another program the
 panel is a window of a second process (`LiteGame --overlay`) that starts with LiteGame and waits
-hidden; shown, it stays on top without taking the focus or touching what is behind it. The same
-button hides it, and so do 15 seconds without input. The game may keep reading the controller
-meanwhile. A game in true exclusive full screen may hide it or minimize; if it minimizes, the panel
+hidden; shown, it stays on top and takes the focus, so that the game stops reading the
+controller, and gives it back when it hides. The same button hides it, and so do 15 seconds
+without input. Some games read the controller even without the focus, and over a game in
+exclusive full screen the focus is left alone. A game in true exclusive full screen may hide it or minimize; if it minimizes, the panel
 opens on the launcher instead and the ROG button goes back to the game. Armoury Crate, if
 installed, reacts to the same buttons. Button presses, what the panel window did and whether a game was seen
 are kept in `buttons.log` next to `games.json`. With **Developer mode** on, the panel has a Debug
@@ -164,6 +165,10 @@ art in the `art` folder next to `games.json`. Only the game's name is sent. It n
 and entries with platform `App` are never searched. Delete a game's folder in `art` to search
 for it again.
 
+**Choose cover** in a game's menu (X) sets an image of yours (JPG, PNG, WEBP, GIF or BMP) as its
+cover, for games that have none or whose art was downloaded. A copy is kept in the game's folder
+in `art`, and the downloaded background and logo are removed.
+
 ## Steam without a window
 
 On Windows, Steam games are launched with `steam.exe -silent -applaunch <id>`: if Steam was not
@@ -190,7 +195,8 @@ Next to the title there are small icons for the installed stores (on Windows: St
 the Xbox app, GOG Galaxy, EA app, Ubisoft Connect, GeForce NOW, Battle.net and Amazon Games; on Linux: Steam). Move up from "Continue playing" to reach them:
 
 - **A / Enter / click:** opens the store (Steam in Big Picture mode, comfortable with a controller).
-- **X / X key / right click:** closes it. A dot under the icon means the store is running.
+- **X / X key / right click:** closes it. A dot under the icon means the store is running. On
+  Windows, the notice Steam shows while it closes is kept behind the launcher.
 - When you come back to LiteLauncher the library refreshes on its own, so whatever you downloaded shows up.
 
 The icons are taken from the stores installed on your machine. They don't show up in SteamOS

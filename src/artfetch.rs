@@ -123,6 +123,28 @@ fn download(url: &str, to: &Path) -> bool {
         .is_some_and(|b| std::fs::write(to, b).is_ok())
 }
 
+/// Whether the cover is one the user may replace: none, or one from our own art folder.
+pub fn may_choose(g: &Game, root: &Path) -> bool {
+    g.art.cover.as_ref().map_or(true, |p| p.starts_with(root))
+}
+
+/// Makes `image` the cover of a game. The downloaded background and logo go, as they may
+/// belong to another game; the background then shows the cover. Returns the cover's path.
+pub fn choose(id: &str, image: &Path, root: &Path) -> Option<PathBuf> {
+    let bytes = std::fs::read(image).ok()?;
+    let picture = image::load_from_memory(&bytes).ok()?.to_rgb8();
+    let dir = game_dir(root, id);
+    std::fs::create_dir_all(&dir).ok()?;
+    let cover = dir.join("cover.jpg");
+    picture
+        .save_with_format(&cover, image::ImageFormat::Jpeg)
+        .ok()?;
+    for old in ["hero.jpg", "logo.png"] {
+        let _ = std::fs::remove_file(dir.join(old));
+    }
+    Some(cover)
+}
+
 /// Searches and downloads the art of a game. Returns true if something was saved. Without
 /// internet nothing is recorded, so it is tried again the next time.
 pub fn fetch(id: &str, name: &str, root: &Path) -> bool {
@@ -205,5 +227,21 @@ mod tests {
     fn safe_folder_names() {
         let d = game_dir(Path::new("art"), r"pc:C:\a b.url");
         assert_eq!(d, Path::new("art").join("pc_C__a_b_url"));
+    }
+
+    #[test]
+    fn a_chosen_cover_replaces_the_downloaded_art() {
+        let root = std::env::temp_dir().join(format!("litegame-cover-{}", std::process::id()));
+        let dir = game_dir(&root, "pc:a");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("hero.jpg"), b"old").unwrap();
+        let source = root.join("pick.png");
+        image::RgbaImage::new(4, 6).save(&source).unwrap();
+        assert_eq!(choose("pc:a", &source, &root), Some(dir.join("cover.jpg")));
+        assert!(!dir.join("hero.jpg").exists());
+        assert!(image::open(dir.join("cover.jpg")).is_ok());
+        std::fs::write(&source, b"not an image").unwrap();
+        assert_eq!(choose("pc:a", &source, &root), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
