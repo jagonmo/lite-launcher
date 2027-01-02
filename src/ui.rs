@@ -1764,8 +1764,23 @@ impl App {
         if self.running.is_some() {
             self.tidy_soon();
         }
+        self.return_borrowed_shell();
         self.maybe_close_steam();
     }
+
+    /// Back from a Store app that is still open: closes the desktop that was started for it,
+    /// and with it the Game Bar, which would answer to the panel's button too.
+    #[cfg(windows)]
+    fn return_borrowed_shell(&mut self) {
+        let playing = self.running.is_some() || self.splash.is_some();
+        if !playing && crate::platform::borrowed_shell_settled() {
+            crate::buttons::note("back from a store app: closing the desktop");
+            self.send_control(crate::controls::Cmd::Tidy);
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn return_borrowed_shell(&mut self) {}
 
     #[cfg(windows)]
     fn maybe_close_steam(&mut self) {

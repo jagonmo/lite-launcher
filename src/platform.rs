@@ -148,14 +148,29 @@ fn uri_command(uri: &str) -> Command {
     c
 }
 
-/// Set while Explorer runs only so that a Store app could be opened.
+/// When Explorer was started only so that a Store app could be opened; `None` otherwise.
 #[cfg(windows)]
-static BORROWED_SHELL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static BORROWED_SHELL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+#[cfg(windows)]
+fn borrowed_since() -> std::sync::MutexGuard<'static, Option<std::time::Instant>> {
+    // Nothing is left half done if a holder panicked: it is one value.
+    BORROWED_SHELL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Whether the desktop was started just for a Store app; asking forgets it.
 #[cfg(windows)]
 pub fn take_borrowed_shell() -> bool {
-    BORROWED_SHELL.swap(false, std::sync::atomic::Ordering::Relaxed)
+    borrowed_since().take().is_some()
+}
+
+/// Whether the desktop has been on loan long enough for its app to have opened.
+#[cfg(windows)]
+pub fn borrowed_shell_settled() -> bool {
+    const OPENING: std::time::Duration = std::time::Duration::from_secs(12);
+    borrowed_since().is_some_and(|t| t.elapsed() >= OPENING)
 }
 
 /// Store apps (the Xbox app, Game Pass games) cannot be opened without the desktop shell,
@@ -175,7 +190,7 @@ fn open_with_borrowed_shell(program: &str, args: &[String]) -> bool {
     }
     let args = args.to_vec();
     std::thread::spawn(move || {
-        BORROWED_SHELL.store(true, std::sync::atomic::Ordering::Relaxed);
+        *borrowed_since() = Some(std::time::Instant::now());
         let _ = spawn_detached(Command::new("explorer.exe"));
         for _ in 0..40 {
             if !no_shell() {
