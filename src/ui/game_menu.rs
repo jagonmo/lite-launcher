@@ -34,7 +34,7 @@ impl App {
     }
 
     /// Recomputes the home layout from the same games (keeps the focused game focused).
-    fn rebuild_home(&mut self) {
+    pub(super) fn rebuild_home(&mut self) {
         // Remember the focused game before the list is taken out (set_games can't see it then).
         let id = self.focused_game().map(|g| g.id.clone());
         let games = std::mem::take(&mut self.games);
@@ -98,6 +98,7 @@ impl App {
             return;
         }
         self.arranging = Some(self.settings.favorites.clone());
+        self.rebuild_home(); // without the open game's card
         if self.focus.and_then(|f| self.fav_pos(f)).is_none() {
             self.focus = Some(Focus::Feature);
         }

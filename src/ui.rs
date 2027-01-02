@@ -319,6 +319,12 @@ const RELEASE_DELAY: Duration = Duration::from_secs(8);
 /// Favorites shown in the top area: one large plus a 2×2 grid.
 const HERO_FAVORITES: usize = 5;
 
+/// `list` with `item`, if any, moved or added to its start.
+fn first(item: Option<usize>, list: &[usize]) -> Vec<usize> {
+    let rest = list.iter().copied().filter(|&i| Some(i) != item);
+    item.into_iter().chain(rest).collect()
+}
+
 type Cover = (String, Option<std::path::PathBuf>);
 
 /// The per-game menu (X button): Play, add/remove favorite, arrange favorites.
@@ -753,10 +759,14 @@ impl App {
             .iter()
             .filter_map(|id| self.games.iter().position(|g| &g.id == id))
             .collect();
+        // The game left open always has the large card, to go back to it. Not while arranging:
+        // there each card is a place among the favorites.
+        let open = (0..self.games.len())
+            .find(|&i| self.arranging.is_none() && self.left_running(&self.games[i].id));
         let mut special: Vec<(String, Vec<usize>)> = Vec::new();
         if self.favs.is_empty() {
             // Default layout: "Continue playing" + two recents on the right.
-            let mut rec = played.clone();
+            let mut rec = first(open, &played);
             rec.truncate(3);
             if rec.is_empty() && !self.games.is_empty() {
                 rec.push(0); // no history: feature the first one
@@ -766,13 +776,11 @@ impl App {
         } else {
             // Favorites layout: the first one large, the next four in a 2×2 grid, the rest in a
             // row; then a row with what was played recently.
-            self.recents = self.favs.iter().take(HERO_FAVORITES).copied().collect();
+            self.recents = first(open, &self.favs);
             self.side_cols = 2;
-            if self.favs.len() > HERO_FAVORITES {
-                special.push((
-                    ROW_MORE_FAVORITES.to_string(),
-                    self.favs[HERO_FAVORITES..].to_vec(),
-                ));
+            if self.recents.len() > HERO_FAVORITES {
+                let more = self.recents.split_off(HERO_FAVORITES);
+                special.push((ROW_MORE_FAVORITES.to_string(), more));
             }
             if !played.is_empty() {
                 played.truncate(15);
@@ -2618,7 +2626,9 @@ impl App {
             let sel = self.shown_focus() == Some(Focus::Feature);
             self.card(Kind::Feature, gi, x, y, w, h, 22.0 * sc, sel, p);
             let g = self.games[gi].clone();
-            let tag = if !self.favs.is_empty() {
+            let tag = if self.left_running(&g.id) {
+                s.continue_playing.to_string()
+            } else if !self.favs.is_empty() {
                 s.favorites.to_uppercase()
             } else if g.last_played > 0 {
                 s.continue_playing.to_string()
@@ -3172,6 +3182,13 @@ fn platform_label(p: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_game_goes_first() {
+        assert_eq!(first(Some(7), &[3, 4]), [7, 3, 4]);
+        assert_eq!(first(Some(4), &[3, 4]), [4, 3]);
+        assert_eq!(first(None, &[3, 4]), [3, 4]);
+    }
 
     #[test]
     fn bolt_rows_stay_inside() {

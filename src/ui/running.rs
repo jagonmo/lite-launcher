@@ -185,6 +185,7 @@ impl App {
         self.tidy_soon();
         self.screen = Screen::Home;
         self.over_game = self.running_alive();
+        self.rebuild_home();
         self.dirty = true;
     }
 
@@ -395,6 +396,7 @@ impl App {
             self.sweep();
             self.running = None;
             self.over_game = false;
+            self.rebuild_home();
             // The closed game may leave nothing in front, and no focus report either.
             super::overlay::os::to_front();
             self.focus_regained();
@@ -424,6 +426,7 @@ impl App {
         if let Some(&game) = self.recents.first() {
             self.track_game(game);
             self.over_game = true;
+            self.rebuild_home();
         }
     }
 }
