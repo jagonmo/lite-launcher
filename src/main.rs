@@ -667,6 +667,9 @@ fn main() {
     let window = match rect.or(popup) {
         Some((x, y, w, h, _)) => {
             let mut wb = video.window("LiteGame panel", w, h);
+            // The panel waits off screen: a hidden window can still flash while it is
+            // created. Showing it moves it to its place.
+            let (x, y) = if panel_only { (-32000, -32000) } else { (x, y) };
             wb.allow_highdpi().position(x, y).borderless().hidden();
             wb.build().unwrap_or_else(|e| fail(&e.to_string()))
         }
