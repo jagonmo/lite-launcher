@@ -40,6 +40,8 @@ pub(super) struct Running {
     /// Its window; zero until the launcher is called from it.
     window: usize,
     since: Instant,
+    /// The last window seen in front, already given the whole screen if it needed it.
+    framed: usize,
     /// It was asked to close; asking again ends its process.
     closing: bool,
     /// When the game was first seen gone.
@@ -53,6 +55,7 @@ impl App {
             id: self.games[game].id.clone(),
             window: 0,
             since: Instant::now(),
+            framed: 0,
             closing: false,
             gone_since: None,
         });
@@ -193,6 +196,24 @@ impl App {
         self.running.as_ref().map(|_| self.rescue_at)
     }
 
+    /// A game that can only run in a window with a frame gets the whole screen. Looked at
+    /// again for each new window: a launcher of its own may come first.
+    fn fit_game(&mut self) {
+        let window = super::overlay::os::foreground();
+        let Some(r) = self.running.as_mut().filter(|r| r.framed != window) else {
+            return;
+        };
+        r.framed = window;
+        if !self.settings.borderless {
+            return;
+        }
+        let program = screen::program_of(window);
+        if crate::borderless::needs_frame_removed(&program) {
+            crate::borderless::learn(&r.id, &program);
+            screen::fill_screen(window);
+        }
+    }
+
     /// Without the desktop, a game that closes or minimizes can leave nothing at all on
     /// screen, with no word to the launcher. Looks for that and comes back.
     pub(super) fn rescue_black_screen(&mut self) {
@@ -204,6 +225,7 @@ impl App {
             return;
         }
         self.rescue_at = Instant::now() + RESCUE_EVERY;
+        self.fit_game();
         // Twice in a row: a game changing screen modes shows nothing for a moment.
         let black = screen::nothing_in_front();
         if !std::mem::replace(&mut self.rescue_seen, black) || !black {
