@@ -298,6 +298,36 @@ pub fn game_mode_from(var: impl Fn(&str) -> Option<String>) -> bool {
     desktop_is_gamescope || gamescope_display
 }
 
+/// Whether the boot animation would play unseen: our window is not in front yet or, as the home
+/// app of Xbox mode (a packaged app), Windows' own splash screen may still be covering it.
+#[cfg(windows)]
+pub fn boot_hidden(waited: std::time::Duration) -> bool {
+    use std::time::Duration;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    /// Never wait longer than this: something else may keep the front.
+    const LIMIT: Duration = Duration::from_secs(8);
+    const SPLASH: Duration = Duration::from_millis(1500);
+    let mut owner = 0;
+    let mut length = 0;
+    // SAFETY: both numbers are valid to fill; a null buffer only asks for the length.
+    let (front, packaged) = unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
+        // APPMODEL_ERROR_NO_PACKAGE (15700) is the answer outside a package.
+        let packaged = GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) != 15700;
+        (owner == GetCurrentProcessId(), packaged)
+    };
+    waited < LIMIT && (!front || (packaged && waited < SPLASH))
+}
+
+#[cfg(not(windows))]
+pub fn boot_hidden(_: std::time::Duration) -> bool {
+    false
+}
+
 // ----------------------------------------------------------- configuration
 
 /// `games.json`: next to the executable if it already exists there (portable mode); otherwise in

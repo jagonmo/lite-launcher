@@ -494,14 +494,26 @@ mod os {
             };
             let active: Active = std::mem::transmute(active);
             if active() == 0 {
+                crate::buttons::note("desktop: not in Xbox mode");
                 return;
             }
             // Windows lets only packaged gaming apps ask; the rest press what the user would.
             let set = find(c"SetGamingFullScreenExperience")
                 .map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Set>(f));
-            if set.is_some_and(|set| set(0) >= 0) {
-                return;
+            if let Some(set) = set {
+                let result = set(0);
+                crate::buttons::note(&format!("desktop: asked Windows, result {result:#x}"));
+                // An accepted request is not proof: wait to see the mode really end.
+                if result >= 0 {
+                    for _ in 0..15 {
+                        if active() == 0 {
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                    }
+                }
             }
+            crate::buttons::note("desktop: still in Xbox mode, pressing Win+F11");
             for (key, flags) in [
                 (VK_LWIN, 0),
                 (VK_F11, 0),
@@ -784,8 +796,13 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
                     unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
                 }
                 // With no shell running, Explorer starts as the desktop again.
-                let _ = Command::new("explorer.exe").spawn();
+                if let Err(e) = Command::new("explorer.exe").spawn() {
+                    crate::buttons::note(&format!("desktop: Explorer did not start: {e}"));
+                }
                 std::thread::sleep(std::time::Duration::from_secs(2));
+                // SAFETY: only returns a window handle, null when no desktop shell runs.
+                let shell = !unsafe { GetShellWindow() }.is_null();
+                crate::buttons::note(&format!("desktop: shell running: {shell}"));
                 leave_xbox_mode();
             }
         }

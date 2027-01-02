@@ -396,6 +396,7 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
     let mut next_minute = Instant::now() + until_next_minute();
     // LITELAUNCHER_TRACE=1: prints why each frame is redrawn (power-usage diagnostics).
     let trace = std::env::var_os("LITELAUNCHER_TRACE").is_some();
+    let started = Instant::now();
 
     loop {
         app.poll_background();
@@ -424,6 +425,7 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
             }
             app.dirty = false;
             let was_booting = app.booting();
+            app.hold_boot(started.elapsed());
             app.render();
             // Something took the focus during startup: ask for it back, once, so the
             // controller works without switching windows by hand.
