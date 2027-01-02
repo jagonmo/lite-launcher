@@ -4,9 +4,9 @@
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
 
 pub const HEARTBEAT: &[u8] = include_bytes!("../assets/heartbeat.wav");
-/// A keyboard switch, for the cartridge that goes in when a game starts.
-/// Recording from kbsim: see `assets/cartridge.LICENSE.txt`.
-pub const CARTRIDGE: &[u8] = include_bytes!("../assets/cartridge.wav");
+/// A keyboard switch, for the disc that goes in when a game starts.
+/// Recording from kbsim: see `assets/insert.LICENSE.txt`.
+pub const INSERT: &[u8] = include_bytes!("../assets/insert.wav");
 
 pub struct Wav {
     pub rate: i32,
@@ -107,8 +107,8 @@ mod tests {
     }
 
     #[test]
-    fn embedded_cartridge_is_short() {
-        let w = parse_wav(CARTRIDGE).expect("valid wav");
+    fn embedded_insert_is_short() {
+        let w = parse_wav(INSERT).expect("valid wav");
         assert_eq!((w.rate, w.channels), (32000, 1));
         assert!(w.samples.len() < w.rate as usize / 4);
         assert!(w.samples.iter().any(|s| s.unsigned_abs() > 1000));
