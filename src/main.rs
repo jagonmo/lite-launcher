@@ -231,6 +231,8 @@ fn handle(
         Event::User { .. } => app.poll_background(),
         Event::RenderTargetsReset { .. } | Event::RenderDeviceReset { .. } => app.graphics_reset(),
         _ if !app.focused => {}
+        // Nothing to act on can be seen until the home screen has come in.
+        _ if app.booting() => {}
         Event::ControllerButtonDown { button, which, .. } => {
             used(app, mouse, pad_kind(pads, which), false);
             match button {
