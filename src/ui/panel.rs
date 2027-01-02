@@ -127,7 +127,6 @@ const BAR: (f32, f32) = (0.40, 0.44);
 
 impl App {
     pub fn toggle_panel(&mut self) {
-        self.resume_open = false;
         if self.splash.is_some() {
             return;
         }

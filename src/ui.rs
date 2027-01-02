@@ -379,9 +379,6 @@ pub enum Hit {
     Status,
     /// Row of the file browser.
     BrowserRow(usize),
-    /// Buttons of the running game's card.
-    Resume,
-    HideResume,
     /// Bottom bar button (can be pressed with the mouse or touch screen).
     Foot(Btn),
 }
@@ -489,7 +486,7 @@ pub struct App {
     popup_ch: volume::Channel,
     /// The game launched last, while it may still be open, and whether its card is shown.
     running: Option<running::Running>,
-    resume_open: bool,
+    over_game: bool,
     button_ch: (
         Sender<crate::buttons::Press>,
         Receiver<crate::buttons::Press>,
@@ -662,7 +659,7 @@ impl App {
             child: None,
             pad_presses: 0,
             running: None,
-            resume_open: false,
+            over_game: false,
             button_ch: std::sync::mpsc::channel(),
             display_changed: None,
             tidy_at: None,
@@ -1056,7 +1053,6 @@ impl App {
 
     /// X button (□ / Y on Nintendo), X key or right click: close the focused store.
     pub fn secondary(&mut self) {
-        self.resume_open = false;
         if self.splash.is_some() {
             return;
         }
@@ -1385,14 +1381,6 @@ impl App {
             return;
         }
         let hit = self.hit_at(wx, wy);
-        if self.resume_open && self.panel.is_none() {
-            match hit {
-                Some((Hit::Resume, _)) => self.resume_game(),
-                Some((Hit::HideResume, _)) => self.back(false),
-                _ => {}
-            }
-            return;
-        }
         if self.panel.is_some() {
             match hit {
                 Some((Hit::PanelTab(i), _)) => self.show_tab(i),
@@ -1452,7 +1440,6 @@ impl App {
     }
 
     pub fn toggle_settings(&mut self) {
-        self.resume_open = false;
         if self.splash.is_some() {
             return;
         }
@@ -1548,9 +1535,6 @@ impl App {
         if self.panel.is_some() {
             return self.panel_confirm();
         }
-        if self.resume_open {
-            return self.resume_game();
-        }
         if self.menu.is_some() {
             return self.menu_confirm();
         }
@@ -1578,10 +1562,6 @@ impl App {
         if self.panel.is_some() {
             return self.close_panel();
         }
-        if std::mem::take(&mut self.resume_open) {
-            self.dirty = true;
-            return;
-        }
         if self.menu.is_some() {
             return self.close_menu();
         }
@@ -1608,9 +1588,6 @@ impl App {
         }
         if self.panel.is_some() {
             return self.panel_step(d);
-        }
-        if self.resume_open {
-            return;
         }
         if self.menu.is_some() {
             return self.menu_step(d);
@@ -2511,7 +2488,6 @@ impl App {
         if self.settings.boot_animation && !self.quick_start && t < T_UI + 0.2 {
             self.draw_boot(&l, t);
         }
-        self.draw_resume(&l);
         self.draw_splash(&l);
         self.draw_volume(&l);
         self.canvas.present();
@@ -2592,7 +2568,11 @@ impl App {
                 );
                 ty += th + 10.0 * sc;
             }
-            let meta = if g.last_played > 0 {
+            let running = self.left_running(&g.id);
+            let play = if running { s.resume } else { s.play };
+            let meta = if running {
+                format!("{}  ·  {}", platform_label(&g.platform), s.running)
+            } else if g.last_played > 0 {
                 format!(
                     "{}  ·  {}",
                     platform_label(&g.platform),
@@ -2606,7 +2586,7 @@ impl App {
             let bh = 72.0 * sc;
             let d = 40.0 * sc;
             let gw = self.glyph_width(Btn::Confirm, d);
-            let (jw, jh) = self.text_size(s.play, 36.0 * sc, true);
+            let (jw, jh) = self.text_size(play, 36.0 * sc, true);
             let bw = (18.0 * sc + gw + 16.0 * sc + jw + 34.0 * sc).round();
             let (bx, by) = (x + 44.0 * sc, y + h - bh - 44.0 * sc);
             let pk = self.shape(format!("pill:{bw:.0}x{bh:.0}"), || {
@@ -2623,7 +2603,7 @@ impl App {
                 true,
             );
             self.draw_text(
-                s.play,
+                play,
                 36.0 * sc,
                 true,
                 None,
@@ -2926,7 +2906,17 @@ impl App {
                     v
                 }
                 _ => vec![
-                    (Btn::Confirm, s.play),
+                    (
+                        Btn::Confirm,
+                        if self
+                            .focused_game()
+                            .is_some_and(|g| self.left_running(&g.id))
+                        {
+                            s.resume
+                        } else {
+                            s.play
+                        },
+                    ),
                     (Btn::Close, s.options),
                     (Btn::Refresh, s.refresh),
                     (Btn::Panel, s.quick_panel),
