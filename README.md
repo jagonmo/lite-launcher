@@ -63,6 +63,80 @@ volume, audio output, screen brightness, Wi-Fi, Bluetooth, sleep, restart and sh
 the sliders and switch the audio output; A on volume mutes. Restart and shut down ask for a second press. Volume,
 the audio output, brightness and the radios work on Windows; on Linux only the power actions do.
 
+Right on Wi-Fi (or a tap outside its switch) lists the networks, on Windows. Saved and open
+networks connect right away; others ask for the password with an on-screen keyboard (X
+deletes, Y is shift, Start connects, B goes back; a physical keyboard works too). Windows 11
+only lists networks with Location turned on.
+
+Right on the Bluetooth row (Windows) lists paired and nearby devices, classic and low energy.
+A pairs the selected one (if it shows a code, type it on the device) and, on a paired one,
+forgets it after a second press. Y searches again; put the device in pairing mode first.
+
+**Performance mode** (ASUS devices) picks the firmware's Silent, Balanced or Turbo mode and
+applies it again when LiteGame starts; "Unchanged" leaves the system's. Armoury Crate, if it
+is running, may switch it back.
+
+The panel has three pages (General, Games, System): LB/RB or Page Up/Down change them.
+
+On ASUS handhelds (Windows, full screen) the Command Center button opens the panel, also over a
+running game, and the Armoury Crate button brings LiteGame to the front. Over another program the
+panel is a window of a second process (`LiteGame --overlay`) that starts with LiteGame and waits
+hidden; shown, it stays on top and takes the focus, so that the game stops reading the
+controller, and gives it back when it hides. The same button hides it, and so do 15 seconds
+without input. Some games read the controller even without the focus, and over a game in
+exclusive full screen the focus is left alone. A game in true exclusive full screen may hide it or minimize; if it minimizes, the panel
+opens on the launcher instead and the ROG button goes back to the game. Armoury Crate, if
+installed, reacts to the same buttons. Button presses, what the panel window did and whether a game was seen
+are kept in `buttons.log` next to `games.json`. With **Developer mode** on, the panel has a Debug
+page that shows the latest lines and can clear them, so one photo is enough to report a problem.
+
+Without the desktop, LiteGame handles the volume buttons itself, and shows the level for a moment at
+the bottom of the screen, also over a game. In console mode, what it closed is
+closed again after each game, in case it came back.
+
+With **Close programs games do not need** (Settings, on by default) console mode also closes, at start
+and after each game, every program of your session that is not part of Windows, a driver, a store,
+an anti-cheat, a game added by hand or LiteGame. That includes things like OneDrive, VPN or
+monitoring tools: to save one, put its file name (for example `RTSS.exe`) in `keep.txt` next to
+`games.json`. What was closed is listed in `buttons.log`. Services are not touched.
+
+LiteGame starts in console mode when full screen: it closes the Windows desktop, Game Bar, the
+touch keyboard, ASUS Command Center and AMD's Radeon Software. Turn it off in Settings.
+`scripts/trim-services.ps1` (run once, as administrator; `-Undo` reverts it) also disables
+services a handheld used only for games does not need, printing and file sharing among them.
+
+**Game resolution** and **game refresh rate** (Windows) are picked with left and right. They
+apply while a game runs and the screen goes back to normal in the launcher, so it stays sharp.
+"Native" leaves the screen as it is. The ASUS ROG button goes back to the launcher with the
+game still open: its large card says it is running and offers **Resume**. **X** on that card has
+**Close game**, which asks the game to close (unsaved progress may be lost); if it stays
+open, the same item becomes **Force close**. In exclusive full screen a game minimizes when
+the quick panel shows over it, so **Borderless games** (Settings → System, Windows, on
+by default) switches Unreal and Unity games to a borderless window before they start. It
+learns each game the first time it sees it running, so it takes effect from the next start.
+Unreal's `GameUserSettings.ini` is copied to `GameUserSettings.ini.litegame-backup` before the
+first change; Unity keeps the choice in the registry. Fallout 3, New Vegas and 4, Oblivion and
+Skyrim are switched too, at the game resolution, in their `My Games` settings (copied the same
+way); LiteGame takes the frame off their window and, unless the program already has
+compatibility options, sets the one to ignore display scaling. Any other game that minimizes
+when the panel opens is remembered in `game-windows.json`: the next time the panel leaves it the
+focus (so it may keep reading the controller) and, if it still minimizes or was in exclusive full
+screen, it gets Alt+Enter once you go back to it and on its next starts.
+
+Some games read the controller even without the focus. **Pause the game while the quick panel is
+open** (Settings → System, Windows, on by default) freezes the game started from LiteGame until
+the panel closes. Turn it off for online games: a frozen game can be disconnected, and an
+anti-cheat may object. Power chooses between sleep,
+restart and shut down. On Windows, LiteGame starts afresh (without the boot animation) once a game
+closes. **Switch to desktop** brings Explorer back, leaves Windows' Xbox mode if it is on (as Win+F11
+does), puts a **LiteGame** shortcut on the desktop and closes LiteGame. The shortcut (or a restart)
+goes back to console mode, which closes Explorer and Game Bar; it does not turn Xbox mode on again,
+a restart does. If Windows refuses to leave Xbox mode, LiteGame stays open, minimized. With **Start in
+console mode** (Settings → System, Windows, on by default) that happens on every full-screen
+start. If the desktop is gone and the launcher is closed, press Ctrl+Shift+Esc and run `explorer`.
+
+The panel floats over the right side and shows the time and battery at the top.
+
 The bottom of the panel shows the memory in use, the processor load and the number of
 processes. "Save as reference" keeps the current reading (in `metrics.json`), and later
 readings show the difference, to check whether a change to the system helped.
@@ -99,9 +173,15 @@ When the library is scanned, games missing their cover or background get their
 art from the Steam store (Steam games by their id; the rest only if a game there has **exactly the
 same name**) and saves its
 art in the `art` folder next to `games.json`. Only the game's name is sent. It needs `curl`
-(included in Windows 10/11 and SteamOS). Games that are not on Steam keep the drawn fallback,
+(included in Windows 10/11 and SteamOS). For Epic games, whose name may only be known from
+their install folder, a cut or padded name is accepted if it fits a single game, and the images
+the Epic launcher has in its own catalog are used when Steam has none. Games that are not on Steam keep the drawn fallback,
 and entries with platform `App` are never searched. Delete a game's folder in `art` to search
 for it again.
+
+**Choose cover** in a game's menu (X) sets an image of yours (JPG, PNG, WEBP, GIF or BMP) as its
+cover, for games that have none or whose art was downloaded. A copy is kept in the game's folder
+in `art`, and the downloaded background and logo are removed.
 
 ## Steam without a window
 
@@ -112,7 +192,7 @@ running while you play (most games require it).
 - **No internet:** if Steam is not running yet and its servers can't be reached, LiteLauncher adds
   `-offlinemode`, so Steam starts straight in offline mode instead of asking. Offline mode only
   works if this account has signed in on this machine before.
-- **Close Steam after playing** (Settings → Appearance, on by default): when you come back from a
+- **Close Steam after playing** (Settings → System, on by default): when you come back from a
   Steam game that LiteLauncher started Steam for, Steam is closed cleanly to free its memory. It
   is left open if Steam was already running, or if you opened it from the store icon.
 
@@ -125,11 +205,12 @@ every time. Everything is reloaded when you return; the library is rescanned in 
 
 ## Stores
 
-Next to the title there are small icons for the installed stores (on Windows: Steam, Epic Games,
+At the top left there are small icons for the installed stores (on Windows: Steam, Epic Games,
 the Xbox app, GOG Galaxy, EA app, Ubisoft Connect, GeForce NOW, Battle.net and Amazon Games; on Linux: Steam). Move up from "Continue playing" to reach them:
 
 - **A / Enter / click:** opens the store (Steam in Big Picture mode, comfortable with a controller).
-- **X / X key / right click:** closes it. A dot under the icon means the store is running.
+- **X / X key / right click:** closes it. A dot under the icon means the store is running. On
+  Windows, the notice Steam shows while it closes is kept behind the launcher.
 - When you come back to LiteLauncher the library refreshes on its own, so whatever you downloaded shows up.
 
 The icons are taken from the stores installed on your machine. They don't show up in SteamOS
@@ -139,12 +220,15 @@ Game Mode (see [Using it on SteamOS](#using-it-on-steamos-steam-deck-game-mode))
 
 From the gear ⚙ next to the clock, the Menu/Start button or Esc:
 
-- **Appearance:** accent color (8 colors or a custom hue bar), boot animation, heartbeat sound,
-  24 h / 12 h clock, store shortcuts on or off and (Windows) closing Steam after playing.
+- **Appearance:** accent color (8 colors or a custom hue bar), boot animation, heartbeat sound, navigation sounds,
+  24 h / 12 h clock and store shortcuts on or off.
 - **Wallpaper:** a built-in wallpaper, one from the `wallpapers` folder, or the focused game's art
   (default), and whether the accent color comes from the wallpaper.
 - **Library:** add a game or app with the file browser.
+- **System** (Windows): console mode at start, closing programs games do not need, closing Steam
+  after playing and borderless games.
 - **Language:** automatic (system language), Spanish or English.
+- **Developer:** developer mode.
 - **About:** version and config folder.
 
 Changes apply immediately and are saved to `settings.json` (next to `games.json`), which you can
@@ -155,12 +239,21 @@ also edit by hand:
   "accent": "#5AAAFF",
   "boot_animation": true,
   "boot_sound": true,
+  "nav_sounds": true,
+  "dev_mode": false,
+  "borderless": true,
+  "pause_game": true,
   "clock_24h": true,
   "language": "auto",
   "show_stores": true,
   "wallpaper": "builtin:aurora.webp",
   "accent_sync": true,
   "close_steam": true,
+  "console_mode": true,
+  "auto_clean": true,
+  "game_resolution": null,
+  "game_refresh": null,
+  "performance": null,
   "favorites": ["steam:620", "epic:Dove"]
 }
 ```
@@ -253,6 +346,7 @@ Useful options while developing:
 | Option | What it does |
 |--------|--------------|
 | `--windowed` | 1280×720 window instead of full screen |
+| `--from-desktop` | Close the Windows desktop on start (the desktop shortcut uses it) |
 | `--list` | Prints the detected games and exits (on Windows: `LiteLauncher.exe --list > games.txt`) |
 | `--add <path> [--name <name>]` | Adds a game/app to `games.json` |
 | `--launch "<name>"` | Opens a game by name and exits (useful for shortcuts) |

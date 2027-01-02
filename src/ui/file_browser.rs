@@ -26,11 +26,19 @@ pub(super) struct Entry {
     pub kind: EntryKind,
 }
 
+/// Whether a file can be used as a cover.
+fn is_image(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    ext.is_some_and(|e| matches!(e.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp"))
+}
+
 pub struct Browser {
+    /// Set when picking the cover of this game, not adding one.
+    cover_for: Option<String>,
     /// Folder being shown (`None` = the starting places).
-    dir: Option<PathBuf>,
+    pub(super) dir: Option<PathBuf>,
     entries: Vec<Entry>,
-    sel: usize,
+    pub(super) sel: usize,
     top: usize,
     opened: Instant,
     /// Listing in progress on a thread (slow drives must not freeze the UI).
@@ -76,6 +84,7 @@ fn places() -> Vec<Entry> {
             v.push(h.join("Desktop"));
             v.push(h.join(r"OneDrive\Desktop"));
             v.push(h.join("Downloads"));
+            v.push(h.join("Pictures"));
         }
         if let Some(a) = env("APPDATA") {
             v.push(a.join(r"Microsoft\Windows\Start Menu\Programs"));
@@ -122,7 +131,7 @@ fn is_executable(_md: &std::fs::Metadata) -> bool {
 }
 
 /// Folders and launchable files inside `dir` (hidden and system entries skipped).
-fn list_dir(dir: &Path) -> Vec<Entry> {
+fn list_dir(dir: &Path, images: bool) -> Vec<Entry> {
     let mut v = vec![Entry {
         label: String::new(),
         path: dir.parent().map(Path::to_path_buf).unwrap_or_default(),
@@ -141,7 +150,11 @@ fn list_dir(dir: &Path) -> Vec<Entry> {
         };
         let kind = if md.is_dir() {
             EntryKind::Dir
-        } else if is_launchable(&name, is_executable(&md)) {
+        } else if if images {
+            is_image(&name)
+        } else {
+            is_launchable(&name, is_executable(&md))
+        } {
             EntryKind::File
         } else {
             continue;
@@ -159,6 +172,7 @@ fn list_dir(dir: &Path) -> Vec<Entry> {
 impl App {
     pub(super) fn open_browser(&mut self) {
         self.browser = Some(Browser {
+            cover_for: None,
             dir: None,
             entries: Vec::new(),
             sel: 0,
@@ -169,6 +183,17 @@ impl App {
         self.screen = Screen::Browser;
         self.browse_to(None);
         self.dirty = true;
+    }
+
+    /// Opens the browser to pick the cover of a game.
+    pub(super) fn pick_cover(&mut self, game: usize) {
+        let Some(id) = self.games.get(game).map(|g| g.id.clone()) else {
+            return;
+        };
+        self.open_browser();
+        if let Some(b) = self.browser.as_mut() {
+            b.cover_for = Some(id);
+        }
     }
 
     /// Opens the browser, optionally inside `dir` (for test screenshots).
@@ -185,10 +210,12 @@ impl App {
         };
         let (tx, rx) = std::sync::mpsc::channel();
         b.loading = Some(rx);
+        // The starting places are listed before `cover_for` is set: they are the same.
+        let images = b.cover_for.is_some();
         let wake = self.wake.clone();
         std::thread::spawn(move || {
             let entries = match &dir {
-                Some(d) => list_dir(d),
+                Some(d) => list_dir(d, images),
                 None => places(),
             };
             if tx.send((dir, entries)).is_ok() {
@@ -260,7 +287,13 @@ impl App {
                     .map(Path::to_path_buf);
                 self.browse_to(up);
             }
-            EntryKind::File => self.add_from_browser(&e.path),
+            EntryKind::File => match b.cover_for.clone() {
+                Some(id) => {
+                    self.close_browser();
+                    self.choose_cover(id, e.path);
+                }
+                None => self.add_from_browser(&e.path),
+            },
         }
     }
 
@@ -279,8 +312,12 @@ impl App {
     }
 
     pub(super) fn close_browser(&mut self) {
-        self.browser = None;
-        self.screen = Screen::Settings;
+        let cover = self.browser.take().is_some_and(|b| b.cover_for.is_some());
+        self.screen = if cover {
+            Screen::Home
+        } else {
+            Screen::Settings
+        };
         self.set_since = Instant::now();
         self.dirty = true;
     }
@@ -322,12 +359,14 @@ impl App {
 
     /// Label for the A button in the footer, by what is selected.
     pub(super) fn browser_confirm_label(&self) -> &'static str {
+        let cover = self.browser.as_ref().is_some_and(|b| b.cover_for.is_some());
         match self
             .browser
             .as_ref()
             .and_then(|b| b.entries.get(b.sel))
             .map(|e| e.kind)
         {
+            Some(EntryKind::File) if cover => self.s.use_image,
             Some(EntryKind::File) => self.s.add,
             _ => self.s.open,
         }
@@ -350,11 +389,16 @@ impl App {
             self.anim_reason = "browser";
         }
         fill(&mut self.canvas, 0.0, 0.0, l.w, l.h, (14, 16, 22), 0.96 * p);
+        let cover = self.browser.as_ref().is_some_and(|b| b.cover_for.is_some());
 
         let x0 = 96.0 * sc;
         let row_w = l.w - 2.0 * x0;
         self.draw_text(
-            s.browse_title,
+            if cover {
+                s.choose_cover
+            } else {
+                s.browse_title
+            },
             44.0 * sc,
             true,
             None,
@@ -365,6 +409,7 @@ impl App {
         );
         let sub = match &dir {
             Some(d) => d.display().to_string(),
+            None if cover => s.cover_hint.to_string(),
             None => s.add_hint.to_string(),
         };
         self.draw_text(&sub, 24.0 * sc, false, Some(row_w), x0, 104.0 * sc, DIM, p);
@@ -477,6 +522,14 @@ mod tests {
             assert!(!is_launchable("notes.txt", false));
             assert!(!is_launchable(".hidden", true));
         }
+    }
+
+    #[test]
+    fn image_files() {
+        assert!(is_image("portada.JPG"));
+        assert!(is_image("a.b.webp"));
+        assert!(!is_image("juego.exe"));
+        assert!(!is_image("png"));
     }
 
     #[test]

@@ -148,9 +148,72 @@ fn uri_command(uri: &str) -> Command {
     c
 }
 
+/// When Explorer was started only so that a Store app could be opened; `None` otherwise.
+#[cfg(windows)]
+static BORROWED_SHELL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+#[cfg(windows)]
+fn borrowed_since() -> std::sync::MutexGuard<'static, Option<std::time::Instant>> {
+    // Nothing is left half done if a holder panicked: it is one value.
+    BORROWED_SHELL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether the desktop was started just for a Store app; asking forgets it.
+#[cfg(windows)]
+pub fn take_borrowed_shell() -> bool {
+    borrowed_since().take().is_some()
+}
+
+/// Whether the desktop has been on loan long enough for its app to have opened.
+#[cfg(windows)]
+pub fn borrowed_shell_settled() -> bool {
+    const OPENING: std::time::Duration = std::time::Duration::from_secs(12);
+    borrowed_since().is_some_and(|t| t.elapsed() >= OPENING)
+}
+
+/// Store apps (the Xbox app, Game Pass games) cannot be opened without the desktop shell,
+/// which console mode closes ("Class not registered"). Starts it first, then the app.
+/// Returns `false` when that is not the case and the app can be opened as usual.
+#[cfg(windows)]
+fn open_with_borrowed_shell(program: &str, args: &[String]) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetShellWindow;
+    // SAFETY: only returns a window handle, null when no desktop shell runs.
+    let no_shell = || unsafe { GetShellWindow() }.is_null();
+    let store_app = program.eq_ignore_ascii_case("explorer.exe")
+        && args
+            .first()
+            .is_some_and(|a| a.starts_with(r"shell:AppsFolder"));
+    if !store_app || !no_shell() {
+        return false;
+    }
+    let args = args.to_vec();
+    std::thread::spawn(move || {
+        *borrowed_since() = Some(std::time::Instant::now());
+        mark_explorer_start();
+        let _ = spawn_detached(Command::new("explorer.exe"));
+        for _ in 0..40 {
+            if !no_shell() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        // The shell needs a moment more before it can start apps.
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let mut app = Command::new("explorer.exe");
+        app.args(&args);
+        let _ = spawn_detached(app);
+    });
+    true
+}
+
 /// Runs a program, shortcut or command added by the user.
 #[cfg(windows)]
 pub fn run_program(program: &str, args: &[String], workdir: Option<&Path>) -> bool {
+    if open_with_borrowed_shell(program, args) {
+        return true;
+    }
     use std::os::windows::process::CommandExt;
     const ERROR_ELEVATION_REQUIRED: i32 = 740;
     let dir = workdir_for(program, workdir);
@@ -234,6 +297,115 @@ pub fn game_mode_from(var: impl Fn(&str) -> Option<String>) -> bool {
     });
     let gamescope_display = var("GAMESCOPE_WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty());
     desktop_is_gamescope || gamescope_display
+}
+
+/// Whether the boot animation would play unseen: our window is not in front yet or, as the home
+/// app of Xbox mode (a packaged app), Windows' own splash screen may still be covering it.
+#[cfg(windows)]
+pub fn boot_hidden(waited: std::time::Duration) -> bool {
+    use std::time::Duration;
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    /// Never wait longer than this: something else may keep the front.
+    const LIMIT: Duration = Duration::from_secs(8);
+    const SPLASH: Duration = Duration::from_millis(1500);
+    let mut owner = 0;
+    // SAFETY: the number is valid to fill.
+    let front = unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
+        owner == GetCurrentProcessId()
+    };
+    waited < LIMIT && (!front || (is_packaged() && waited < SPLASH))
+}
+
+#[cfg(not(windows))]
+pub fn boot_hidden(_: std::time::Duration) -> bool {
+    false
+}
+
+/// The flag of the desktop's shortcut: back to console mode.
+pub const FROM_DESKTOP_FLAG: &str = "--from-desktop";
+
+/// Puts a "LiteGame" shortcut on the desktop, or updates the one there. Does not wait for it.
+#[cfg(windows)]
+pub fn add_desktop_shortcut() {
+    use std::os::windows::process::CommandExt;
+    // The paths go in the environment, so nothing in them can be taken for code.
+    const SCRIPT: &str = "$s = New-Object -ComObject WScript.Shell; \
+        $l = $s.CreateShortcut((Join-Path $s.SpecialFolders('Desktop') 'LiteGame.lnk')); \
+        $l.TargetPath = $env:LITEGAME_EXE; $l.Arguments = $env:LITEGAME_ARGS; \
+        $l.WorkingDirectory = Split-Path $env:LITEGAME_EXE; $l.Save()";
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let made = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .env("LITEGAME_EXE", exe)
+        .env("LITEGAME_ARGS", FROM_DESKTOP_FLAG)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn();
+    if let Err(e) = made {
+        crate::buttons::note(&format!("desktop: no shortcut: {e}"));
+    }
+}
+
+/// Starting Explorer inside Xbox mode makes Windows start its home app, LiteGame, once more.
+/// That copy would close the desktop that was just asked for, so the one asking leaves a mark.
+/// The time goes inside the file: emptying an already empty one need not change its date.
+#[cfg(windows)]
+pub fn mark_explorer_start() {
+    if let Err(e) = std::fs::write(explorer_mark(), unix_seconds().to_string()) {
+        crate::buttons::note(&format!("desktop: no mark: {e}"));
+    }
+}
+
+/// Whether this copy was started by that, and has nothing to do.
+#[cfg(windows)]
+pub fn explorer_just_started() -> bool {
+    std::fs::read_to_string(explorer_mark()).is_ok_and(|t| is_recent(&t, unix_seconds()))
+}
+
+#[cfg(not(windows))]
+pub fn explorer_just_started() -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Whether a mark with the time `text` still counts at `now`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_recent(text: &str, now: u64) -> bool {
+    const ECHO: u64 = 20;
+    text.trim()
+        .parse::<u64>()
+        .ok()
+        .and_then(|t| now.checked_sub(t))
+        .is_some_and(|age| age < ECHO)
+}
+
+#[cfg(windows)]
+fn explorer_mark() -> PathBuf {
+    config_dir_in_use().join("explorer-start")
+}
+
+#[cfg(windows)]
+pub fn is_packaged() -> bool {
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    let mut length = 0;
+    // SAFETY: a null buffer only asks for the length; 15700 means "not in a package".
+    unsafe { GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) != 15700 }
+}
+
+#[cfg(not(windows))]
+pub fn is_packaged() -> bool {
+    false
 }
 
 // ----------------------------------------------------------- configuration
@@ -349,6 +521,15 @@ mod tests {
                 .find(|(n, _)| *n == k)
                 .map(|(_, v)| v.to_string())
         }
+    }
+
+    #[test]
+    fn explorer_marks_expire() {
+        assert!(is_recent("100", 100));
+        assert!(is_recent("100\n", 119));
+        assert!(!is_recent("100", 120));
+        assert!(!is_recent("100", 99));
+        assert!(!is_recent("", 100));
     }
 
     #[test]

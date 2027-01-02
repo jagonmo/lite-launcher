@@ -1,4 +1,5 @@
-//! Settings screen: Appearance, Wallpaper, Language and About.
+//! Settings screen: Appearance, Wallpaper, Library, System (Windows), Language, Developer and
+//! About.
 //! Every change applies immediately and is saved to `settings.json`.
 
 use super::*;
@@ -17,8 +18,30 @@ pub(super) const PRESETS: [Rgb; 8] = [
     (165, 110, 255), // purple
 ];
 
-const SECTIONS: usize = 5;
-const SEC_ABOUT: usize = 4;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Section {
+    Appearance,
+    Wallpaper,
+    Library,
+    /// What is done to Windows, Steam and the games; there is nothing to choose elsewhere.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    System,
+    Language,
+    Developer,
+    About,
+}
+
+const SECTIONS: &[Section] = &[
+    Section::Appearance,
+    Section::Wallpaper,
+    Section::Library,
+    #[cfg(windows)]
+    Section::System,
+    Section::Language,
+    Section::Developer,
+    Section::About,
+];
+
 const PANEL_BG: Rgb = (18, 20, 28);
 const ROW_BG: Rgb = (30, 36, 52);
 const OFF: Rgb = (60, 64, 78);
@@ -29,9 +52,15 @@ pub(super) enum Item {
     Hue,
     BootAnim,
     BootSound,
+    NavSounds,
+    DevMode,
     Clock,
     Stores,
     CloseSteam,
+    ConsoleStart,
+    AutoClean,
+    Borderless,
+    PauseGame,
     WallPick,
     WallSync,
     WallFolder,
@@ -40,30 +69,32 @@ pub(super) enum Item {
 }
 
 pub(super) fn items(sec: usize) -> Vec<Item> {
-    match sec {
-        0 => {
-            let mut v = vec![
-                Item::Accent,
-                Item::Hue,
-                Item::BootAnim,
-                Item::BootSound,
-                Item::Clock,
-                Item::Stores,
-            ];
-            // Closing Steam after playing only exists on Windows (on SteamOS Steam is the session).
-            if cfg!(windows) {
-                v.push(Item::CloseSteam);
-            }
-            v
-        }
-        1 => vec![Item::WallPick, Item::WallSync, Item::WallFolder],
-        2 => vec![Item::AddGame],
-        3 => vec![
+    match SECTIONS[sec] {
+        Section::Appearance => vec![
+            Item::Accent,
+            Item::Hue,
+            Item::BootAnim,
+            Item::BootSound,
+            Item::NavSounds,
+            Item::Clock,
+            Item::Stores,
+        ],
+        Section::Wallpaper => vec![Item::WallPick, Item::WallSync, Item::WallFolder],
+        Section::Library => vec![Item::AddGame],
+        Section::System => vec![
+            Item::ConsoleStart,
+            Item::AutoClean,
+            Item::CloseSteam,
+            Item::Borderless,
+            Item::PauseGame,
+        ],
+        Section::Language => vec![
             Item::Lang(LangPref::Auto),
             Item::Lang(LangPref::Es),
             Item::Lang(LangPref::En),
         ],
-        _ => vec![],
+        Section::Developer => vec![Item::DevMode],
+        Section::About => vec![],
     }
 }
 
@@ -98,12 +129,14 @@ fn from_hue(h: f32) -> Rgb {
 
 impl App {
     fn section_name(&self, k: usize) -> &'static str {
-        match k {
-            0 => self.s.appearance,
-            1 => self.s.wallpaper,
-            2 => self.s.library,
-            3 => self.s.language,
-            _ => self.s.about,
+        match SECTIONS[k] {
+            Section::Appearance => self.s.appearance,
+            Section::Wallpaper => self.s.wallpaper,
+            Section::Library => self.s.library,
+            Section::System => self.s.sec_system,
+            Section::Language => self.s.language,
+            Section::Developer => self.s.sec_developer,
+            Section::About => self.s.about,
         }
     }
 
@@ -142,9 +175,15 @@ impl App {
             }
             Item::BootAnim => self.settings.boot_animation = dir > 0,
             Item::BootSound => self.settings.boot_sound = dir > 0,
+            Item::NavSounds => self.settings.nav_sounds = dir > 0,
+            Item::DevMode => self.settings.dev_mode = dir > 0,
             Item::Clock => self.settings.clock_24h = dir < 0,
             Item::Stores => self.settings.show_stores = dir > 0,
             Item::CloseSteam => self.settings.close_steam = dir > 0,
+            Item::ConsoleStart => self.settings.console_on_start = dir > 0,
+            Item::AutoClean => self.settings.auto_clean = dir > 0,
+            Item::Borderless => self.settings.borderless = dir > 0,
+            Item::PauseGame => self.settings.pause_game = dir > 0,
             Item::WallPick => {
                 self.cycle_wallpaper(dir);
                 return true;
@@ -196,9 +235,15 @@ impl App {
             }
             Item::BootAnim => self.settings.boot_animation = !self.settings.boot_animation,
             Item::BootSound => self.settings.boot_sound = !self.settings.boot_sound,
+            Item::NavSounds => self.settings.nav_sounds = !self.settings.nav_sounds,
+            Item::DevMode => self.settings.dev_mode = !self.settings.dev_mode,
             Item::Clock => self.settings.clock_24h = !self.settings.clock_24h,
             Item::Stores => self.settings.show_stores = !self.settings.show_stores,
             Item::CloseSteam => self.settings.close_steam = !self.settings.close_steam,
+            Item::ConsoleStart => self.settings.console_on_start = !self.settings.console_on_start,
+            Item::AutoClean => self.settings.auto_clean = !self.settings.auto_clean,
+            Item::Borderless => self.settings.borderless = !self.settings.borderless,
+            Item::PauseGame => self.settings.pause_game = !self.settings.pause_game,
             Item::WallPick => return self.cycle_wallpaper(1),
             Item::WallSync => {
                 self.set_sync(!self.settings.accent_sync);
@@ -222,7 +267,7 @@ impl App {
         let list = items(self.set_sec);
         match (self.set_item, d) {
             (None, Dir::Up) if self.set_sec > 0 => self.set_sec -= 1,
-            (None, Dir::Down) if self.set_sec + 1 < SECTIONS => self.set_sec += 1,
+            (None, Dir::Down) if self.set_sec + 1 < SECTIONS.len() => self.set_sec += 1,
             (None, Dir::Right) if !list.is_empty() => self.set_item = Some(0),
             (Some(i), Dir::Up) if i > 0 => self.set_item = Some(i - 1),
             (Some(i), Dir::Down) if i + 1 < list.len() => self.set_item = Some(i + 1),
@@ -331,7 +376,7 @@ impl App {
         );
 
         // Sections.
-        for k in 0..SECTIONS {
+        for k in 0..SECTIONS.len() {
             let (x, y, w, h) = (
                 24.0 * sc,
                 140.0 * sc + k as f32 * 78.0 * sc,
@@ -386,16 +431,45 @@ impl App {
         let row_w = l.w - x0 - 64.0 * sc;
         let title = self.section_name(self.set_sec);
         self.draw_text(title, 44.0 * sc, true, None, x0, 40.0 * sc, WHITE, p);
-        let mut y = 140.0 * sc;
+        let top = 140.0 * sc;
+        let mut y = top;
 
-        if self.set_sec == SEC_ABOUT {
+        if SECTIONS[self.set_sec] == Section::About {
             self.draw_about(x0, y, row_w, sc, p);
             return;
         }
 
-        for (i, it) in items(self.set_sec).into_iter().enumerate() {
+        // A list longer than the screen follows the focused row.
+        let list = items(self.set_sec);
+        let heights: Vec<f32> = list.iter().map(|&it| item_h(it)).collect();
+        let bottom = l.h - 110.0 * sc;
+        self.set_scroll = scrolled(
+            &heights,
+            self.set_item,
+            self.set_scroll,
+            (bottom - top) / sc,
+        );
+        y -= self.set_scroll * sc;
+
+        // A bar at the side tells that there is more above or below.
+        let total: f32 = heights.iter().sum();
+        let room = (bottom - top) / sc;
+        if total > room {
+            let (x, w) = (x0 + row_w + 24.0 * sc, (8.0 * sc).max(3.0));
+            let track = bottom - top;
+            let thumb = track * room / total;
+            let at = top + (track - thumb) * (self.set_scroll / (total - room)).min(1.0);
+            fill(&mut self.canvas, x, top, w, track, ROW_BG, 0.9 * p);
+            fill(&mut self.canvas, x, at, w, thumb, acc, p);
+        }
+
+        for (i, it) in list.into_iter().enumerate() {
             let h = item_h(it) * sc;
             let rh = h - 14.0 * sc;
+            if y < top - 1.0 || y + rh > bottom + 1.0 {
+                y += h;
+                continue;
+            }
             let focused = self.set_item == Some(i) && !self.mouse_away;
             let rk = self.shape(format!("rr:{row_w:.0}x{rh:.0}:row"), || {
                 gfx::round_rect(row_w as u32, rh as u32, 16.0 * sc)
@@ -426,11 +500,26 @@ impl App {
             match it {
                 Item::Accent => self.draw_accent_row(lx, y, row_w, sc, p),
                 Item::Hue => self.draw_hue_row(lx, y, row_w, sc, p),
-                Item::BootAnim | Item::BootSound | Item::Stores | Item::CloseSteam => {
+                Item::BootAnim
+                | Item::BootSound
+                | Item::NavSounds
+                | Item::DevMode
+                | Item::Stores
+                | Item::CloseSteam
+                | Item::ConsoleStart
+                | Item::AutoClean
+                | Item::Borderless
+                | Item::PauseGame => {
                     let (label, on) = match it {
                         Item::BootAnim => (s.boot_anim, self.settings.boot_animation),
                         Item::BootSound => (s.boot_sound, self.settings.boot_sound),
+                        Item::NavSounds => (s.nav_sounds, self.settings.nav_sounds),
+                        Item::DevMode => (s.dev_mode, self.settings.dev_mode),
                         Item::CloseSteam => (s.close_steam, self.settings.close_steam),
+                        Item::ConsoleStart => (s.console_on_start, self.settings.console_on_start),
+                        Item::AutoClean => (s.auto_clean, self.settings.auto_clean),
+                        Item::Borderless => (s.borderless, self.settings.borderless),
+                        Item::PauseGame => (s.pause_game, self.settings.pause_game),
                         _ => (s.stores, self.settings.show_stores),
                     };
                     let (_, th) = self.text_size(label, 28.0 * sc, false);
@@ -776,6 +865,17 @@ fn open_folder(dir: &std::path::Path) {
     }
 }
 
+/// The list's scroll that keeps row `item` fully in `room`, moving as little as possible.
+/// With no row focused the list is at its start.
+fn scrolled(heights: &[f32], item: Option<usize>, scroll: f32, room: f32) -> f32 {
+    let Some(i) = item.filter(|&i| i < heights.len()) else {
+        return 0.0;
+    };
+    let top: f32 = heights[..i].iter().sum();
+    let end = top + heights[i];
+    scroll.max(end - room).min(top).max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -790,10 +890,21 @@ mod tests {
 
     #[test]
     fn sections() {
-        assert_eq!(items(0).len(), if cfg!(windows) { 7 } else { 6 });
-        assert_eq!(items(1).len(), 3);
-        assert_eq!(items(2).len(), 1);
-        assert_eq!(items(3).len(), 3);
-        assert!(items(SEC_ABOUT).is_empty());
+        // Every section but the last, About, has something to choose.
+        let (about, rest) = SECTIONS.split_last().unwrap();
+        assert_eq!(*about, Section::About);
+        assert!((0..rest.len()).all(|k| !items(k).is_empty()));
+        assert!(items(rest.len()).is_empty());
+        assert_eq!(SECTIONS.contains(&Section::System), cfg!(windows));
+    }
+
+    #[test]
+    fn long_lists_follow_the_focus() {
+        let rows = [100.0; 6];
+        assert_eq!(scrolled(&rows, None, 200.0, 300.0), 0.0);
+        assert_eq!(scrolled(&rows, Some(1), 0.0, 300.0), 0.0);
+        assert_eq!(scrolled(&rows, Some(5), 0.0, 300.0), 300.0);
+        assert_eq!(scrolled(&rows, Some(4), 300.0, 300.0), 300.0);
+        assert_eq!(scrolled(&rows, Some(1), 300.0, 300.0), 100.0);
     }
 }

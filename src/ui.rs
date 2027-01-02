@@ -30,11 +30,22 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub use overlay::{window_rect as overlay_rect, FLAG as OVERLAY_FLAG};
+pub use volume::{window_rect as volume_rect, FLAG as VOLUME_FLAG};
+mod bt_view;
+mod effects;
 mod file_browser;
 mod game_menu;
+mod keyboard;
+mod overlay;
 mod panel;
+mod running;
+pub use running::{AFTER_GAME_FLAG, CLOSE_DESKTOP_FLAG, CLOSE_STEAM_FLAG};
 mod settings_view;
+mod splash;
 mod touch;
+mod volume;
+mod wifi_view;
 
 pub type Rgb = (u8, u8, u8);
 const BG: Rgb = (10, 12, 18);
@@ -284,6 +295,21 @@ impl Lay {
 
 // ------------------------------------------------------------------ app
 
+const BATTERY_EVERY: Duration = Duration::from_secs(3);
+
+/// The horizontal span (0 to 1) of the charging bolt at height `t` (0 to 1).
+fn bolt_row(t: f32) -> (f32, f32) {
+    if t < 0.55 {
+        // Upper stroke: slants to the left and widens into the middle bar.
+        let right = if t < 0.4 { 0.9 - 0.5 * t } else { 1.0 };
+        ((0.55 - t).max(0.0), right)
+    } else {
+        // Lower stroke: narrows down to the tip.
+        let k = (t - 0.55) / 0.45;
+        (0.35 - 0.2 * k, 0.8 - 0.62 * k)
+    }
+}
+
 /// Row keys that are not platforms (their titles come from the UI strings).
 const ROW_MORE_FAVORITES: &str = "\u{1}more-favorites";
 const ROW_RECENT: &str = "\u{1}recent";
@@ -293,12 +319,24 @@ const RELEASE_DELAY: Duration = Duration::from_secs(8);
 /// Favorites shown in the top area: one large plus a 2×2 grid.
 const HERO_FAVORITES: usize = 5;
 
+/// `list` with `item`, if any, moved or added to its start.
+fn first(item: Option<usize>, list: &[usize]) -> Vec<usize> {
+    let rest = list.iter().copied().filter(|&i| Some(i) != item);
+    item.into_iter().chain(rest).collect()
+}
+
+type Cover = (String, Option<std::path::PathBuf>);
+
 /// The per-game menu (X button): Play, add/remove favorite, arrange favorites.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MenuItem {
     Play,
+    /// Close the game left running behind the launcher.
+    Close,
     Favorite,
     Arrange,
+    /// Pick an image as the cover.
+    Cover,
     /// Remove a game or app added by hand (games.json).
     Remove,
 }
@@ -306,7 +344,7 @@ pub enum MenuItem {
 pub struct GameMenu {
     /// Index into `App::games`.
     game: usize,
-    sel: usize,
+    pub(super) sel: usize,
     opened: Instant,
 }
 
@@ -321,6 +359,8 @@ pub enum Btn {
     Panel,
     /// X on Xbox, □ on PlayStation, Y on Nintendo: close a store.
     Close,
+    /// Left and right: the selected entry has more than one value.
+    Adjust,
 }
 
 /// Visible screen.
@@ -345,6 +385,8 @@ pub enum Hit {
     MenuItem(usize),
     /// Row of the quick panel.
     PanelRow(usize),
+    /// Page name of the quick panel.
+    PanelTab(usize),
     /// Clock and status icons: open the quick panel.
     Status,
     /// Row of the file browser.
@@ -390,6 +432,8 @@ pub struct App {
     pub settings: Settings,
     loader: Loader,
     pending: HashSet<String>,
+    /// When to redraw after an image could not be uploaded.
+    retry_at: Option<Instant>,
     fallback: HashSet<String>,
     missing: HashSet<String>,
     size: (u32, u32),
@@ -425,6 +469,13 @@ pub struct App {
     controls: controls::State,
     control_ch: (Sender<controls::State>, Receiver<controls::State>),
     control_tx: Option<Sender<controls::Cmd>>,
+    /// The Wi-Fi page of the panel, when open, and its worker.
+    wifi: Option<wifi_view::WifiPage>,
+    wifi_ch: (Sender<crate::wifi::Msg>, Receiver<crate::wifi::Msg>),
+    wifi_tx: Option<Sender<crate::wifi::Cmd>>,
+    bt: Option<bt_view::BtPage>,
+    bt_ch: (Sender<crate::bt::Msg>, Receiver<crate::bt::Msg>),
+    bt_tx: Option<Sender<crate::bt::Cmd>>,
 
     bg_key: Option<String>,
     bg_prev: Option<String>,
@@ -433,10 +484,42 @@ pub struct App {
     pub boot_start: Instant,
     pub time_override: Option<f32>,
     sound_played: bool,
+    splash: Option<splash::Splash>,
+    overlay: Option<overlay::Overlay>,
+    /// The panel shown over a game, while there is one.
+    child: Option<overlay::Child>,
+    /// Controller buttons received so far.
+    pub pad_presses: u32,
+    /// The volume level on screen, and the process that shows it over games.
+    volume_popup: Option<volume::Popup>,
+    volume_child: Option<std::process::Child>,
+    /// Set in that process (its scale), with the levels the launcher sends.
+    popup_only: Option<f32>,
+    popup_ch: volume::Channel,
+    /// The game launched last, while it may still be open, and whether its card is shown.
+    running: Option<running::Running>,
+    over_game: bool,
+    button_ch: (
+        Sender<crate::buttons::Press>,
+        Receiver<crate::buttons::Press>,
+    ),
+    /// When the screen was switched for a game, until it is restored.
+    display_changed: Option<Instant>,
+    /// When to clear minimized windows off the screen.
+    tidy_at: Option<Instant>,
     /// The startup animation reached its end.
     boot_done: bool,
+    /// The boot animation has started for real.
+    boot_released: bool,
+    /// Started again after a game: no boot animation.
+    quick_start: bool,
+    /// Leave the main loop: a fresh copy has taken over.
+    pub quit: bool,
     audio: Option<sdl2::AudioSubsystem>,
     playing: Option<sdl2::audio::AudioQueue<i16>>,
+    /// The device for the navigation ticks, open only while they are in use.
+    sfx: Option<sdl2::audio::AudioQueue<i16>>,
+    sfx_until: Instant,
 
     pub net: Net,
     net_rx: Receiver<Net>,
@@ -464,6 +547,15 @@ pub struct App {
     pub screen: Screen,
     stores: Vec<Store>,
     store_run: Vec<bool>,
+    /// When the battery is read again, to show the charger soon after it is plugged in.
+    battery_at: Instant,
+    /// Redraw until then, after coming back from a game.
+    redraw_until: Option<Instant>,
+    /// Next look for a black screen left by a game, and whether the last one saw it.
+    rescue_at: Instant,
+    rescue_seen: bool,
+    /// Window and screen size of the last attempt to fit the window.
+    fitted: Option<((u32, u32), (u32, u32))>,
     /// LiteLauncher started Steam to launch a game (so it may close it afterwards).
     steam_launched: bool,
     /// The user opened Steam from the store icon: never close it automatically.
@@ -472,6 +564,8 @@ pub struct App {
     steam_close_ch: (Sender<bool>, Receiver<bool>),
     /// Ids of games whose art has just been downloaded; `None` when the downloads finish.
     art_ch: (Sender<Option<String>>, Receiver<Option<String>>),
+    /// Game id and the cover made from the chosen image, if it could be.
+    cover_ch: (Sender<Cover>, Receiver<Cover>),
     fetching_art: bool,
     /// Store icons that arrive later (index in `stores`).
     icon_ch: (Sender<StoreIcon>, Receiver<StoreIcon>),
@@ -480,6 +574,8 @@ pub struct App {
     /// Settings: selected section and focused option (`None` = the section list).
     set_sec: usize,
     set_item: Option<usize>,
+    /// How far the settings list is scrolled, in design pixels.
+    set_scroll: f32,
     set_since: Instant,
 }
 
@@ -532,6 +628,7 @@ impl App {
             settings,
             loader,
             pending: HashSet::new(),
+            retry_at: None,
             fallback: HashSet::new(),
             missing: HashSet::new(),
             size: (0, 0),
@@ -558,6 +655,12 @@ impl App {
             controls: Default::default(),
             control_ch: std::sync::mpsc::channel(),
             control_tx: None,
+            wifi: None,
+            wifi_ch: std::sync::mpsc::channel(),
+            wifi_tx: None,
+            bt: None,
+            bt_ch: std::sync::mpsc::channel(),
+            bt_tx: None,
             page_target: 0.0,
             bg_key: None,
             bg_prev: None,
@@ -565,9 +668,27 @@ impl App {
             boot_start: Instant::now(),
             time_override: None,
             sound_played: false,
+            splash: None,
+            overlay: None,
+            volume_popup: None,
+            volume_child: None,
+            popup_only: None,
+            popup_ch: std::sync::mpsc::channel(),
+            child: None,
+            pad_presses: 0,
+            running: None,
+            over_game: false,
+            button_ch: std::sync::mpsc::channel(),
+            display_changed: None,
+            tidy_at: None,
             boot_done: false,
+            boot_released: false,
+            quick_start: false,
+            quit: false,
             audio,
             playing: None,
+            sfx: None,
+            sfx_until: Instant::now(),
             net: Net::default(),
             net_rx,
             battery: status::battery(),
@@ -587,16 +708,23 @@ impl App {
             screen: Screen::Home,
             stores: Vec::new(),
             store_run: Vec::new(),
+            battery_at: Instant::now(),
+            redraw_until: None,
+            rescue_at: Instant::now(),
+            rescue_seen: false,
+            fitted: None,
             steam_launched: false,
             steam_user: false,
             steam_close_ch: std::sync::mpsc::channel(),
             art_ch: std::sync::mpsc::channel(),
+            cover_ch: std::sync::mpsc::channel(),
             fetching_art: false,
             icon_ch: std::sync::mpsc::channel(),
             store_ch: std::sync::mpsc::channel(),
             wake: None,
             set_sec: 0,
             set_item: None,
+            set_scroll: 0.0,
             set_since: Instant::now(),
         }
     }
@@ -631,10 +759,14 @@ impl App {
             .iter()
             .filter_map(|id| self.games.iter().position(|g| &g.id == id))
             .collect();
+        // The game left open always has the large card, to go back to it. Not while arranging:
+        // there each card is a place among the favorites.
+        let open = (0..self.games.len())
+            .find(|&i| self.arranging.is_none() && self.left_running(&self.games[i].id));
         let mut special: Vec<(String, Vec<usize>)> = Vec::new();
         if self.favs.is_empty() {
             // Default layout: "Continue playing" + two recents on the right.
-            let mut rec = played.clone();
+            let mut rec = first(open, &played);
             rec.truncate(3);
             if rec.is_empty() && !self.games.is_empty() {
                 rec.push(0); // no history: feature the first one
@@ -644,13 +776,11 @@ impl App {
         } else {
             // Favorites layout: the first one large, the next four in a 2×2 grid, the rest in a
             // row; then a row with what was played recently.
-            self.recents = self.favs.iter().take(HERO_FAVORITES).copied().collect();
+            self.recents = first(open, &self.favs);
             self.side_cols = 2;
-            if self.favs.len() > HERO_FAVORITES {
-                special.push((
-                    ROW_MORE_FAVORITES.to_string(),
-                    self.favs[HERO_FAVORITES..].to_vec(),
-                ));
+            if self.recents.len() > HERO_FAVORITES {
+                let more = self.recents.split_off(HERO_FAVORITES);
+                special.push((ROW_MORE_FAVORITES.to_string(), more));
             }
             if !played.is_empty() {
                 played.truncate(15);
@@ -751,18 +881,37 @@ impl App {
 
     /// When the next frame of the animated wallpaper is due (so the loop wakes up on time).
     pub fn next_wake(&self) -> Option<Instant> {
-        // Unfocused: only the pending memory release matters.
+        // Unfocused: only the pending memory release and a game still starting matter.
         if !self.focused {
             return self
                 .unfocused_at
                 .filter(|_| !self.released)
-                .map(|t| t + RELEASE_DELAY);
+                .map(|t| t + RELEASE_DELAY)
+                .into_iter()
+                .chain(self.splash_wake())
+                .chain(self.redraw_wake())
+                .chain(self.child_wake())
+                .chain(self.rescue_wake())
+                .chain(self.tidy_at)
+                .chain(self.volume_wake())
+                .min();
         }
         let wall = self
             .wall
             .as_ref()
             .and_then(|w| w.frames.as_ref().map(|_| w.next));
-        wall.into_iter().chain(self.panel_wake()).min()
+        wall.into_iter()
+            .chain(self.panel_wake())
+            .chain(self.splash_wake())
+            .chain(self.retry_at)
+            .chain(self.audio_wake())
+            .chain(self.overlay_wake())
+            .chain(self.running_wake())
+            .chain(self.redraw_wake())
+            .chain(self.battery.map(|_| self.battery_at))
+            .chain(self.tidy_at)
+            .chain(self.volume_wake())
+            .min()
     }
 
     /// Advances to the next frame of the animated wallpaper if it is due.
@@ -920,6 +1069,9 @@ impl App {
         }
         let Some(st) = self.stores.get(i) else { return };
         let name = st.name;
+        if st.id == "steam" {
+            crate::screen::keep_steam_behind();
+        }
         stores::close(st);
         self.set_status(i18n::fill(self.s.closing, name));
         self.refresh_stores(&[1500, 5000, 12000]);
@@ -927,8 +1079,14 @@ impl App {
 
     /// X button (□ / Y on Nintendo), X key or right click: close the focused store.
     pub fn secondary(&mut self) {
+        if self.splash.is_some() {
+            return;
+        }
         if self.reveal_focus() {
             return;
+        }
+        if self.typing() {
+            return self.type_delete();
         }
         if self.screen != Screen::Home || self.arranging.is_some() || self.panel.is_some() {
             return;
@@ -1245,9 +1403,13 @@ impl App {
 
     /// Click: focuses; if it was already focused, activates it (opens the game, changes the option…).
     pub fn click(&mut self, wx: i32, wy: i32) {
+        if self.splash.is_some() {
+            return;
+        }
         let hit = self.hit_at(wx, wy);
         if self.panel.is_some() {
             match hit {
+                Some((Hit::PanelTab(i), _)) => self.show_tab(i),
                 Some((Hit::PanelRow(i), r)) => {
                     let (x, _) = self.to_px(wx, wy);
                     self.panel_click(i, (x - r.0) / r.2.max(1.0));
@@ -1304,9 +1466,17 @@ impl App {
     }
 
     pub fn toggle_settings(&mut self) {
+        if self.splash.is_some() {
+            return;
+        }
         if self.arranging.is_some() {
             return;
         }
+        if self.typing() {
+            return self.type_done();
+        }
+        self.wifi = None;
+        self.bt = None;
         self.panel = None;
         self.menu = None;
         self.screen = match self.screen {
@@ -1358,13 +1528,34 @@ impl App {
             Btn::Menu => self.toggle_settings(),
             Btn::Panel => self.toggle_panel(),
             Btn::Close => self.secondary(),
+            Btn::Adjust => self.step(Dir::Right),
         }
         self.dirty = true;
     }
 
+    /// Y / F5: rescans the games, or what the open page shows.
+    pub fn refresh(&mut self) {
+        if self.splash.is_some() {
+            return;
+        }
+        if self.bt.is_some() {
+            self.bt_refresh();
+        } else if self.wifi.is_some() {
+            self.wifi_refresh();
+        } else {
+            self.rescan();
+        }
+    }
+
     /// A button / Enter.
     pub fn confirm(&mut self) {
-        if self.reveal_focus() {
+        let before = self.snapshot();
+        self.accept();
+        self.feedback(before);
+    }
+
+    fn accept(&mut self) {
+        if self.splash.is_some() || self.reveal_focus() {
             return;
         }
         if self.panel.is_some() {
@@ -1385,6 +1576,15 @@ impl App {
 
     /// B button / Esc: goes back; on Home, Esc opens Settings.
     pub fn back(&mut self, from_keyboard: bool) {
+        if self.close_splash() {
+            return;
+        }
+        if self.bt.is_some() {
+            return self.bt_back();
+        }
+        if self.wifi.is_some() {
+            return self.wifi_back();
+        }
         if self.panel.is_some() {
             return self.close_panel();
         }
@@ -1403,7 +1603,13 @@ impl App {
     }
 
     pub fn step(&mut self, d: Dir) {
-        if self.reveal_focus() {
+        let before = self.snapshot();
+        self.navigate(d);
+        self.feedback(before);
+    }
+
+    fn navigate(&mut self, d: Dir) {
+        if self.splash.is_some() || self.reveal_focus() {
             return;
         }
         if self.panel.is_some() {
@@ -1427,15 +1633,70 @@ impl App {
         let Some(g) = self.focused_game().cloned() else {
             return;
         };
+        // Already open: go back to it instead of starting it again.
+        if self.running.as_ref().is_some_and(|r| r.id == g.id) && self.running_alive() {
+            return self.resume_game();
+        }
         if cfg!(windows) && g.platform == "Steam" && !crate::platform::steam_active() {
             self.steam_launched = true;
         }
-        let tpl = if library::launch(&g) {
-            self.s.launching
+        if self.settings.borderless {
+            let size = self.settings.game_resolution.unwrap_or_else(|| {
+                let window = self.canvas.window();
+                let screen = window.subsystem().display_bounds(0);
+                screen.map_or_else(|_| window.size(), |r| r.size())
+            });
+            crate::borderless::apply(&g.id, size);
+        }
+        if library::launch(&g) {
+            match self.games.iter().position(|x| x.id == g.id) {
+                Some(i) => self.game_started(i),
+                None => self.set_status(i18n::fill(self.s.launching, &g.name)),
+            }
         } else {
-            self.s.failed
+            self.set_status(i18n::fill(self.s.failed, &g.name));
+        }
+    }
+
+    /// Drops what was drawn for a game, so that it is loaded again.
+    fn forget_art(&mut self, id: &str) {
+        let part = format!(":{id}:");
+        self.arts.retain(|k, _| !k.contains(&part));
+        self.missing.retain(|k| !k.contains(&part));
+        self.fallback.retain(|k| !k.contains(&part));
+    }
+
+    /// Makes the chosen image the game's cover, on a thread: images can be large.
+    pub(super) fn choose_cover(&mut self, id: String, image: std::path::PathBuf) {
+        let tx = self.cover_ch.0.clone();
+        let wake = self.wake.clone();
+        std::thread::spawn(move || {
+            let cover = crate::artfetch::choose(&id, &image, &crate::artfetch::root());
+            if tx.send((id, cover)).is_ok() {
+                if let Some(w) = &wake {
+                    w();
+                }
+            }
+        });
+    }
+
+    fn cover_chosen(&mut self, id: &str, cover: Option<std::path::PathBuf>) {
+        let root = crate::artfetch::root();
+        let Some(g) = self.games.iter_mut().find(|g| g.id == id) else {
+            return;
         };
-        self.set_status(i18n::fill(tpl, &g.name));
+        let text = if let Some(cover) = cover {
+            let ours = |p: &std::path::PathBuf| p.starts_with(&root);
+            g.art.hero = g.art.hero.take().filter(|p| !ours(p));
+            g.art.logo = g.art.logo.take().filter(|p| !ours(p));
+            g.art.cover = Some(cover);
+            i18n::fill(self.s.cover_set, &g.name)
+        } else {
+            i18n::fill(self.s.cover_failed, &g.name)
+        };
+        self.forget_art(id);
+        self.set_status(text);
+        self.dirty = true;
     }
 
     /// Downloads the art that games are missing, one game at a time, on a thread.
@@ -1479,15 +1740,93 @@ impl App {
     /// memory back to the system, so the game gets it. Everything is rebuilt on return.
     /// The startup animation is still playing. It finishes even without focus: at sign-in
     /// Windows may take the focus away for a moment, which would freeze it halfway.
+    /// Keeps the boot animation at its start until it can be seen.
+    pub fn hold_boot(&mut self, since_start: Duration) {
+        if self.boot_done || self.boot_released {
+            return;
+        }
+        if self.settings.boot_animation
+            && !self.quick_start
+            && crate::platform::boot_hidden(since_start)
+        {
+            self.boot_start = Instant::now();
+        } else {
+            self.boot_released = true;
+            if cfg!(windows) {
+                crate::buttons::note(&format!(
+                    "boot: {} ms, animation {}, app {}, after game {}",
+                    since_start.as_millis(),
+                    self.settings.boot_animation,
+                    crate::platform::is_packaged(),
+                    self.quick_start,
+                ));
+            }
+        }
+    }
+
     pub fn booting(&self) -> bool {
         !self.boot_done
     }
 
+    /// A game that changed the resolution can leave the full-screen window at its size,
+    /// drawn in a corner of the screen. Fits it to the screen again.
+    pub fn fit_screen(&mut self) {
+        // A game starting changes the mode itself: toggling full screen then would flicker.
+        if self.splash.is_some() {
+            return;
+        }
+        let window = self.canvas.window_mut();
+        if window.fullscreen_state() != sdl2::video::FullscreenType::Desktop {
+            return;
+        }
+        let Ok(screen) = window
+            .display_index()
+            .and_then(|i| window.subsystem().display_bounds(i))
+        else {
+            return;
+        };
+        let sizes = (window.size(), screen.size());
+        // Each mismatch is tried once, so a system that refuses cannot make this loop.
+        if sizes.0 == sizes.1 {
+            // It fits: the same mismatch later on is a new one.
+            self.fitted = None;
+            return;
+        }
+        if self.fitted == Some(sizes) {
+            return;
+        }
+        self.fitted = Some(sizes);
+        let _ = window.set_fullscreen(sdl2::video::FullscreenType::Off);
+        let _ = window.set_fullscreen(sdl2::video::FullscreenType::Desktop);
+        crate::buttons::note(&format!(
+            "window {}x{} on a {}x{} screen: fitted",
+            sizes.0 .0, sizes.0 .1, sizes.1 .0, sizes.1 .1
+        ));
+        self.dirty = true;
+    }
+
     /// The window lost focus: memory is released if it stays unfocused for `RELEASE_DELAY`.
     pub fn focus_lost(&mut self) {
+        if self.overlay_open() {
+            return;
+        }
         self.focused = false;
         self.unfocused_at = Some(Instant::now());
         self.panel = None;
+        self.wifi = None;
+        self.bt = None;
+    }
+
+    /// The graphics device was reset (a game took the screen): every texture is redone.
+    pub fn graphics_reset(&mut self) {
+        self.arts.clear();
+        self.texts.clear();
+        self.shapes.clear();
+        self.pending.clear();
+        self.bg_key = None;
+        self.bg_prev = None;
+        self.load_wallpaper();
+        self.dirty = true;
     }
 
     fn release_memory(&mut self) {
@@ -1507,12 +1846,35 @@ impl App {
     pub fn focus_regained(&mut self) {
         self.focused = true;
         self.unfocused_at = None;
+        if self.overlay_open() {
+            self.dirty = true;
+            return;
+        }
         if std::mem::take(&mut self.released) {
             self.load_wallpaper();
         }
         self.dirty = true;
+        self.game_over();
+        if self.running.is_some() {
+            self.tidy_soon();
+        }
+        self.return_borrowed_shell();
         self.maybe_close_steam();
     }
+
+    /// Back from a Store app that is still open: closes the desktop that was started for it,
+    /// and with it the Game Bar, which would answer to the panel's button too.
+    #[cfg(windows)]
+    fn return_borrowed_shell(&mut self) {
+        let playing = self.running.is_some() || self.splash.is_some();
+        if !playing && crate::platform::borrowed_shell_settled() {
+            crate::buttons::note("back from a store app: closing the desktop");
+            self.send_control(crate::controls::Cmd::Tidy);
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn return_borrowed_shell(&mut self) {}
 
     #[cfg(windows)]
     fn maybe_close_steam(&mut self) {
@@ -1526,6 +1888,7 @@ impl App {
             std::thread::sleep(Duration::from_secs(3));
             let game_over = crate::platform::steam_running_app().is_none();
             if game_over && crate::platform::steam_active() {
+                crate::screen::keep_steam_behind();
                 crate::platform::open_uri("steam://exit");
             }
             let _ = tx.send(game_over);
@@ -1542,8 +1905,21 @@ impl App {
 
     /// Collects what the threads finished loading and the network state.
     pub fn poll_background(&mut self) {
+        self.poll_battery();
+        self.rescue_black_screen();
+        self.poll_buttons();
         self.poll_controls();
+        self.poll_wifi();
+        self.poll_bt();
         self.poll_metrics();
+        self.poll_splash();
+        self.poll_volume();
+        self.close_idle_audio();
+        self.poll_running();
+        if self.focused && self.retry_at.is_some_and(|t| t <= Instant::now()) {
+            self.retry_at = None;
+            self.dirty = true;
+        }
         if !self.focused
             && !self.released
             && self
@@ -1576,6 +1952,11 @@ impl App {
         }
         while let Ok(run) = self.store_ch.1.try_recv() {
             if run.len() == self.store_run.len() && run != self.store_run {
+                // The last store was closed: the desktop may have been started for it.
+                let closed = self.store_run.contains(&true) && !run.contains(&true);
+                if closed {
+                    self.send_control(crate::controls::Cmd::Tidy);
+                }
                 self.store_run = run;
                 self.dirty = true;
             }
@@ -1585,9 +1966,18 @@ impl App {
             if !self.focused && !self.booting() {
                 continue; // memory was released for the game; it is requested again on return
             }
-            match img.and_then(|i| upload(&self.tc, &i)) {
-                Some(t) => {
+            match img.map(|i| upload(&self.tc, &i)) {
+                Some(Some(t)) => {
                     self.arts.insert(key.clone(), t);
+                }
+                // The graphics device refused it, as happens while a game holds the screen
+                // in exclusive mode: not a missing image, ask again shortly.
+                Some(None) => {
+                    if self.retry_at.is_none() {
+                        crate::buttons::note(&format!("image refused: {}", sdl2::get_error()));
+                    }
+                    self.retry_at = Some(Instant::now() + Duration::from_secs(1));
+                    continue;
                 }
                 None => {
                     self.missing.insert(key.clone());
@@ -1598,16 +1988,16 @@ impl App {
             }
             self.dirty = true;
         }
+        while let Ok((id, cover)) = self.cover_ch.1.try_recv() {
+            self.cover_chosen(&id, cover);
+        }
         while let Ok(msg) = self.art_ch.1.try_recv() {
             let Some(id) = msg else {
                 self.fetching_art = false;
                 continue;
             };
             // Forget the placeholders drawn for this game and read the new files.
-            let part = format!(":{id}:");
-            self.arts.retain(|k, _| !k.contains(&part));
-            self.missing.retain(|k| !k.contains(&part));
-            self.fallback.retain(|k| !k.contains(&part));
+            self.forget_art(&id);
             self.rescan();
         }
         while let Ok((i, img)) = self.icon_ch.1.try_recv() {
@@ -1640,6 +2030,18 @@ impl App {
             if l.fallback {
                 self.fallback.insert(l.key);
             }
+        }
+    }
+
+    fn poll_battery(&mut self) {
+        if !self.focused || self.battery_at > Instant::now() {
+            return;
+        }
+        self.battery_at = Instant::now() + BATTERY_EVERY;
+        let battery = status::battery();
+        if battery != self.battery {
+            self.battery = battery;
+            self.dirty = true;
         }
     }
 
@@ -1741,6 +2143,68 @@ impl App {
         }
     }
 
+    /// Battery percentage and icon ending at `x`, centered on `cy`. Returns where they start
+    /// (`x` itself on devices without a battery).
+    fn draw_battery(&mut self, mut x: f32, cy: f32, sc: f32, p: f32) -> f32 {
+        let Some(b) = self.battery else { return x };
+        let pct = format!("{}%", b.percent);
+        let (tw, th) = self.text_size(&pct, 28.0 * sc, false);
+        x -= tw;
+        self.draw_text(&pct, 28.0 * sc, false, None, x, cy - th / 2.0, WHITE, p);
+        let (bw, bh) = (52.0 * sc, 26.0 * sc);
+        x -= bw + 14.0 * sc;
+        let body = x;
+        let rk = self.shape(format!("batt:{bw:.0}"), || {
+            gfx::round_ring(bw as u32, bh as u32, 6.0 * sc, 3.0 * sc)
+        });
+        self.draw_shape(&rk, x, cy - bh / 2.0, bw, bh, p, WHITE);
+        fill(
+            &mut self.canvas,
+            x + bw,
+            cy - 5.0 * sc,
+            4.0 * sc,
+            10.0 * sc,
+            WHITE,
+            p,
+        );
+        let inner = (bw - 12.0 * sc) * b.percent as f32 / 100.0;
+        let col = if b.charging {
+            (110, 220, 140)
+        } else if b.percent <= 15 {
+            (255, 110, 100)
+        } else {
+            WHITE
+        };
+        fill(
+            &mut self.canvas,
+            x + 6.0 * sc,
+            cy - bh / 2.0 + 6.0 * sc,
+            inner.max(2.0),
+            bh - 12.0 * sc,
+            col,
+            p,
+        );
+        if b.charging {
+            // A lightning bolt beside the battery.
+            let (w, h) = (16.0 * sc, 30.0 * sc);
+            x = body - w - 8.0 * sc;
+            let rows = h.round().max(2.0) as u32;
+            for row in 0..rows {
+                let (from, to) = bolt_row(row as f32 / (rows - 1) as f32);
+                fill(
+                    &mut self.canvas,
+                    x + from * w,
+                    cy - h / 2.0 + row as f32 * h / rows as f32,
+                    (to - from) * w,
+                    (h / rows as f32).ceil(),
+                    (110, 220, 140),
+                    p,
+                );
+            }
+        }
+        x
+    }
+
     fn glyph_label(&self, b: Btn) -> &'static str {
         match (self.input, b) {
             (InputKind::Keyboard, Btn::Confirm) => "Enter",
@@ -1760,6 +2224,7 @@ impl App {
             (InputKind::Keyboard, Btn::Close) => "X",
             (InputKind::Nintendo, Btn::Close) => "Y",
             (_, Btn::Close) => "X",
+            (_, Btn::Adjust) => "‹ ›",
         }
     }
 
@@ -1801,6 +2266,12 @@ impl App {
         }
         let ck = self.shape(format!("circle:{d:.0}"), || gfx::circle(d as u32));
         self.draw_shape(&ck, x, y, d, d, a, bg);
+        if b == Btn::Adjust {
+            let (tw, th) = self.text_size("‹ ›", d * 0.7, true);
+            let (tx, ty) = (x + (w - tw) / 2.0, y + (d - th) / 2.0);
+            self.draw_text("‹ ›", d * 0.7, true, None, tx, ty, neutral, a);
+            return w;
+        }
         // Menu button (≡) on Xbox, PlayStation and others: three lines.
         if b == Btn::Menu && self.input != InputKind::Nintendo {
             let (lw, lh) = (d * 0.44, (d * 0.07).max(1.5));
@@ -1829,7 +2300,7 @@ impl App {
                 Btn::Refresh => (&mut self.icons.ps_triangle, (60, 200, 160)),
                 Btn::Back | Btn::Menu => (&mut self.icons.ps_circle, (235, 100, 100)),
                 Btn::Close => (&mut self.icons.ps_square, (215, 130, 200)),
-                Btn::Panel => return w, // drawn above
+                Btn::Panel | Btn::Adjust => return w, // drawn above
             };
             let i = d * 0.13;
             blit(
@@ -1944,33 +2415,40 @@ impl App {
         self.anim_reason = "";
         self.hits.clear();
 
-        let l = self.lay();
+        let mut l = self.lay();
+        if self.popup_only.is_some() {
+            self.canvas
+                .set_draw_color(sdl2::pixels::Color::RGB(BG.0, BG.1, BG.2));
+            self.canvas.clear();
+            self.draw_volume(&l);
+            self.canvas.present();
+            return;
+        }
+        if let Some(o) = &self.overlay {
+            // Over a game there is only the panel, sized as on the full screen.
+            l.sc = o.sc;
+            self.canvas
+                .set_draw_color(sdl2::pixels::Color::RGB(BG.0, BG.1, BG.2));
+            self.canvas.clear();
+            self.draw_panel(&l);
+            self.canvas.present();
+            return;
+        }
         let sc = l.sc;
         let t = self
             .time_override
             .unwrap_or_else(|| self.boot_start.elapsed().as_secs_f32());
-        let t = if self.settings.boot_animation {
-            boot_clock(t)
-        } else {
-            t
-        };
+        let boot = self.settings.boot_animation && !self.quick_start;
+        let t = if boot { boot_clock(t) } else { t };
         // Without the boot animation the UI comes in right away (with its staggered entrance).
-        let ui_t = if self.settings.boot_animation {
-            t
-        } else {
-            t + T_UI - 0.05
-        };
+        let ui_t = if boot { t } else { t + T_UI - 0.05 };
         if ui_t < T_DONE {
             self.animating = true;
             self.anim_reason = "boot";
         } else {
             self.boot_done = true;
         }
-        if self.settings.boot_animation
-            && self.settings.boot_sound
-            && !self.sound_played
-            && t >= T_LAND
-        {
+        if boot && self.settings.boot_sound && !self.sound_played && t >= T_LAND {
             self.sound_played = true;
             if let (Some(audio), Some(wav)) = (&self.audio, sound::parse_wav(sound::HEARTBEAT)) {
                 self.playing = sound::play(audio, &wav);
@@ -2122,9 +2600,11 @@ impl App {
         self.draw_footer(&l, ui_t);
 
         // 5) Boot feather on top of everything.
-        if self.settings.boot_animation && t < T_UI + 0.2 {
+        if self.settings.boot_animation && !self.quick_start && t < T_UI + 0.2 {
             self.draw_boot(&l, t);
         }
+        self.draw_splash(&l);
+        self.draw_volume(&l);
         self.canvas.present();
     }
 
@@ -2146,7 +2626,9 @@ impl App {
             let sel = self.shown_focus() == Some(Focus::Feature);
             self.card(Kind::Feature, gi, x, y, w, h, 22.0 * sc, sel, p);
             let g = self.games[gi].clone();
-            let tag = if !self.favs.is_empty() {
+            let tag = if self.left_running(&g.id) {
+                s.continue_playing.to_string()
+            } else if !self.favs.is_empty() {
                 s.favorites.to_uppercase()
             } else if g.last_played > 0 {
                 s.continue_playing.to_string()
@@ -2183,9 +2665,17 @@ impl App {
                 }
                 ty += th + 18.0 * sc;
             } else {
+                // A long name takes a smaller size, or it would run under the button.
+                let px = [76.0, 62.0, 50.0]
+                    .into_iter()
+                    .find(|px| {
+                        let k = self.text(&g.name, px * sc, true, Some(w * 0.55));
+                        self.texts.get(&k).map_or(true, |t| t.h as f32 <= h * 0.4)
+                    })
+                    .unwrap_or(50.0);
                 let (_, th) = self.draw_text(
                     &g.name,
-                    76.0 * sc,
+                    px * sc,
                     true,
                     Some(w * 0.55),
                     x + 44.0 * sc,
@@ -2195,7 +2685,11 @@ impl App {
                 );
                 ty += th + 10.0 * sc;
             }
-            let meta = if g.last_played > 0 {
+            let running = self.left_running(&g.id);
+            let play = if running { s.resume } else { s.play };
+            let meta = if running {
+                format!("{}  ·  {}", platform_label(&g.platform), s.running)
+            } else if g.last_played > 0 {
                 format!(
                     "{}  ·  {}",
                     platform_label(&g.platform),
@@ -2209,7 +2703,7 @@ impl App {
             let bh = 72.0 * sc;
             let d = 40.0 * sc;
             let gw = self.glyph_width(Btn::Confirm, d);
-            let (jw, jh) = self.text_size(s.play, 36.0 * sc, true);
+            let (jw, jh) = self.text_size(play, 36.0 * sc, true);
             let bw = (18.0 * sc + gw + 16.0 * sc + jw + 34.0 * sc).round();
             let (bx, by) = (x + 44.0 * sc, y + h - bh - 44.0 * sc);
             let pk = self.shape(format!("pill:{bw:.0}x{bh:.0}"), || {
@@ -2226,7 +2720,7 @@ impl App {
                 true,
             );
             self.draw_text(
-                s.play,
+                play,
                 36.0 * sc,
                 true,
                 None,
@@ -2373,52 +2867,12 @@ impl App {
         let sc = l.sc;
         let p = intro(ui_t, T_UI, 0.45);
         let dy = -18.0 * sc * (1.0 - p);
-        let s = self.s;
-        self.draw_text(s.home, 40.0 * sc, true, None, l.m, 40.0 * sc + dy, WHITE, p);
-        let (title_w, _) = self.text_size(s.home, 40.0 * sc, true);
-        self.draw_stores(l.m + title_w + 44.0 * sc, 64.0 * sc + dy, sc, p);
+        self.draw_stores(l.m, 64.0 * sc + dy, sc, p);
 
         // Right to left: battery %, battery, Wi-Fi, Bluetooth, clock.
         let mut x = l.w - l.m;
         let cy = 64.0 * sc + dy; // center line
-        if let Some(b) = self.battery {
-            let pct = format!("{}%", b.percent);
-            let (tw, th) = self.text_size(&pct, 28.0 * sc, false);
-            x -= tw;
-            self.draw_text(&pct, 28.0 * sc, false, None, x, cy - th / 2.0, WHITE, p);
-            let (bw, bh) = (52.0 * sc, 26.0 * sc);
-            x -= bw + 14.0 * sc;
-            let rk = self.shape(format!("batt:{bw:.0}"), || {
-                gfx::round_ring(bw as u32, bh as u32, 6.0 * sc, 3.0 * sc)
-            });
-            self.draw_shape(&rk, x, cy - bh / 2.0, bw, bh, p, WHITE);
-            fill(
-                &mut self.canvas,
-                x + bw,
-                cy - 5.0 * sc,
-                4.0 * sc,
-                10.0 * sc,
-                WHITE,
-                p,
-            );
-            let inner = (bw - 12.0 * sc) * b.percent as f32 / 100.0;
-            let col = if b.charging {
-                (110, 220, 140)
-            } else if b.percent <= 15 {
-                (255, 110, 100)
-            } else {
-                WHITE
-            };
-            fill(
-                &mut self.canvas,
-                x + 6.0 * sc,
-                cy - bh / 2.0 + 6.0 * sc,
-                inner.max(2.0),
-                bh - 12.0 * sc,
-                col,
-                p,
-            );
-        }
+        x = self.draw_battery(x, cy, sc, p);
         let ic = 34.0 * sc;
         // Network: cable, Wi-Fi bars, Wi-Fi without a network, Wi-Fi off or airplane mode.
         let net_icon = match self.net.link {
@@ -2549,7 +3003,7 @@ impl App {
         let s = self.s;
         let mut x = l.w - l.m;
         let d = 38.0 * sc;
-        let items: Vec<(Btn, &str)> = match self.screen {
+        let mut items: Vec<(Btn, &str)> = match self.screen {
             Screen::Home if self.menu.is_some() || self.panel.is_some() => {
                 vec![(Btn::Confirm, s.select), (Btn::Back, s.close)]
             }
@@ -2566,7 +3020,17 @@ impl App {
                     v
                 }
                 _ => vec![
-                    (Btn::Confirm, s.play),
+                    (
+                        Btn::Confirm,
+                        if self
+                            .focused_game()
+                            .is_some_and(|g| self.left_running(&g.id))
+                        {
+                            s.resume
+                        } else {
+                            s.play
+                        },
+                    ),
                     (Btn::Close, s.options),
                     (Btn::Refresh, s.refresh),
                     (Btn::Panel, s.quick_panel),
@@ -2579,6 +3043,9 @@ impl App {
                 (Btn::Back, s.back),
             ],
         };
+        if let Some(label) = self.panel_adjust_label() {
+            items.push((Btn::Adjust, label));
+        }
         // With keyboard/mouse or touch screen, each action is a button that can be pressed.
         let pressable = self.input == InputKind::Keyboard;
         let pad = 14.0 * sc;
@@ -2712,6 +3179,21 @@ fn platform_label(p: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_game_goes_first() {
+        assert_eq!(first(Some(7), &[3, 4]), [7, 3, 4]);
+        assert_eq!(first(Some(4), &[3, 4]), [4, 3]);
+        assert_eq!(first(None, &[3, 4]), [3, 4]);
+    }
+
+    #[test]
+    fn bolt_rows_stay_inside() {
+        for i in 0..=30 {
+            let (from, to) = bolt_row(i as f32 / 30.0);
+            assert!(from >= 0.0 && to <= 1.0 && from < to, "row {i}");
+        }
+    }
 
     #[test]
     fn layout_fits_common_screens() {

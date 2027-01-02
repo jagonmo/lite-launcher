@@ -3,8 +3,15 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod adlx;
 mod art;
 mod artfetch;
+mod asus;
+mod borderless;
+mod bt;
+mod buttons;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod clean;
 mod controls;
 mod gfx;
 mod i18n;
@@ -12,6 +19,7 @@ mod input;
 mod library;
 mod metrics;
 mod platform;
+mod screen;
 mod settings;
 mod sound;
 mod state;
@@ -27,6 +35,7 @@ mod stores;
 mod text;
 mod ui;
 mod wallpaper;
+mod wifi;
 
 use input::InputKind;
 use library::{Art, Game, Launch};
@@ -143,6 +152,7 @@ fn open_pad(gcs: &GameControllerSubsystem, index: u32, pads: &mut Pads) -> Optio
 
 /// Switches the on-screen buttons to the device that was just used.
 fn used(app: &mut App, mouse: &MouseUtil, k: InputKind, show_cursor: bool) {
+    app.input_seen();
     app.set_input(k);
     mouse.show_cursor(show_cursor);
 }
@@ -162,12 +172,28 @@ fn handle(
     pads: &mut Pads,
     mouse: &MouseUtil,
 ) -> bool {
+    // The hidden panel takes no input; it only keeps track of the controllers.
+    if app.asleep()
+        && !matches!(
+            e,
+            Event::Quit { .. }
+                | Event::ControllerDeviceAdded { .. }
+                | Event::ControllerDeviceRemoved { .. }
+        )
+    {
+        return true;
+    }
+    // Counted even while unfocused, for the log: it shows whether the controller arrives.
+    if matches!(e, Event::ControllerButtonDown { .. }) {
+        app.pad_presses += 1;
+    }
     match e {
         Event::Quit { .. } => return false,
         Event::Window { win_event, .. } => match win_event {
             WindowEvent::FocusGained => {
                 // Back from a game (or just started): refresh in case something changed.
                 app.focus_regained();
+                app.fit_screen();
                 app.rescan();
                 app.refresh_stores(&[0, 3000]);
             }
@@ -178,8 +204,14 @@ fn handle(
                 inp.held = None;
                 inp.stick = None;
             }
-            _ => app.dirty = true,
+            _ => {
+                if app.focused {
+                    app.fit_screen();
+                }
+                app.dirty = true;
+            }
         },
+        Event::Display { .. } if app.focused => app.fit_screen(),
         Event::ControllerDeviceAdded { which, .. } => {
             if let Some(k) = open_pad(gcs, which, pads) {
                 used(app, mouse, k, false); // a newly connected controller becomes the current one
@@ -197,7 +229,10 @@ fn handle(
         // Dropping an .exe / shortcut on the window adds it to games.json.
         Event::DropFile { filename, .. } => add_custom(app, &filename),
         Event::User { .. } => app.poll_background(),
+        Event::RenderTargetsReset { .. } | Event::RenderDeviceReset { .. } => app.graphics_reset(),
         _ if !app.focused => {}
+        // Nothing to act on can be seen until the home screen has come in.
+        _ if app.booting() => {}
         Event::ControllerButtonDown { button, which, .. } => {
             used(app, mouse, pad_kind(pads, which), false);
             match button {
@@ -205,7 +240,9 @@ fn handle(
                 Button::B => app.back(false),
                 Button::Start => app.toggle_settings(),
                 Button::Back => app.toggle_panel(),
-                Button::Y => app.rescan(),
+                Button::LeftShoulder => app.panel_tab(false),
+                Button::RightShoulder => app.panel_tab(true),
+                Button::Y => app.refresh(),
                 Button::X => app.secondary(),
                 b => {
                     if let Some(d) = button_dir(b) {
@@ -282,6 +319,28 @@ fn handle(
             used(app, mouse, InputKind::Keyboard, true);
             app.step(if y > 0 { Dir::Up } else { Dir::Down });
         }
+        // While a password is being typed, the physical keyboard writes it.
+        Event::TextInput { text, .. } if app.typing() => app.type_text(&text),
+        Event::KeyDown {
+            keycode: Some(k), ..
+        } if app.typing() => {
+            used(app, mouse, InputKind::Keyboard, false);
+            match k {
+                Keycode::Return => app.type_done(),
+                Keycode::Backspace => app.type_delete(),
+                Keycode::Escape => app.back(false),
+                _ => {
+                    if matches!(
+                        k,
+                        Keycode::Up | Keycode::Down | Keycode::Left | Keycode::Right
+                    ) {
+                        if let Some(d) = key_dir(k) {
+                            app.step(d);
+                        }
+                    }
+                }
+            }
+        }
         Event::KeyDown {
             keycode: Some(k),
             repeat: false,
@@ -293,7 +352,9 @@ fn handle(
             } else if k == Keycode::Return {
                 app.confirm()
             } else if k == Keycode::F5 {
-                app.rescan()
+                app.refresh()
+            } else if k == Keycode::PageUp || k == Keycode::PageDown {
+                app.panel_tab(k == Keycode::PageDown)
             } else if k == Keycode::Tab {
                 app.toggle_panel()
             } else if k == Keycode::X {
@@ -337,9 +398,23 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
     let mut next_minute = Instant::now() + until_next_minute();
     // LITELAUNCHER_TRACE=1: prints why each frame is redrawn (power-usage diagnostics).
     let trace = std::env::var_os("LITELAUNCHER_TRACE").is_some();
+    let started = Instant::now();
 
     loop {
         app.poll_background();
+        if app.overlay_done() || app.quit {
+            return;
+        }
+        if app.asleep() {
+            app.doze(Duration::from_millis(100));
+            let queued: Vec<Event> = pump.poll_iter().collect();
+            for e in queued {
+                if !handle(app, &mut inp, e, gcs, &mut pads, mouse) {
+                    return;
+                }
+            }
+            continue;
+        }
         if (app.focused || app.booting()) && (app.dirty || app.animating) {
             if trace {
                 eprintln!(
@@ -352,6 +427,7 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
             }
             app.dirty = false;
             let was_booting = app.booting();
+            app.hold_boot(started.elapsed());
             app.render();
             // Something took the focus during startup: ask for it back, once, so the
             // controller works without switching windows by hand.
@@ -525,9 +601,35 @@ fn main() {
     sdl2::hint::set("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2"); // native resolution
     sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0"); // ignore the controller while in game
     sdl2::hint::set("SDL_RENDER_SCALE_QUALITY", "1"); // smooth scaling (blurred background)
+    if cfg!(windows) {
+        // SDL's default, Direct3D 9, loses its device to exclusive full screen games.
+        sdl2::hint::set("SDL_RENDER_DRIVER", "direct3d11");
+    }
 
     sdl2::hint::set("SDL_FORCE_RAISEWINDOW", "1"); // lets `raise` work on Windows
     sdl2::hint::set("SDL_TOUCH_MOUSE_EVENTS", "0"); // touches are handled as such, to scroll
+
+    // --overlay: this process is only the panel over a game.
+    let panel_only = has(ui::OVERLAY_FLAG);
+    // --volume-popup <volume> <muted>: only the volume level, over a game.
+    let level = arg_after(&args, ui::VOLUME_FLAG).map(|v| {
+        let muted = args.last().is_some_and(|m| m == "1");
+        (v.parse().unwrap_or(0), muted)
+    });
+    if panel_only || level.is_some() {
+        // The game keeps the focus: read the controller anyway and never take it.
+        sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
+        sdl2::hint::set("SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN", "1");
+        sdl2::hint::set("SDL_FORCE_RAISEWINDOW", "0");
+    }
+
+    // Before there is a window to flash or a sound to play.
+    let home = !panel_only && level.is_none() && !has("--windowed") && !has("--size");
+    let asked = has(ui::AFTER_GAME_FLAG) || has(platform::FROM_DESKTOP_FLAG);
+    if home && !asked && platform::explorer_just_started() {
+        buttons::note("desktop: second start ignored");
+        return;
+    }
 
     let sdl = sdl2::init().unwrap_or_else(|e| fail(&e));
     let video = sdl.video().unwrap_or_else(|e| fail(&e));
@@ -564,12 +666,29 @@ fn main() {
         }
         w
     };
-    let canvas = match make_window(!windowed)
-        .into_canvas()
-        .accelerated()
-        .present_vsync()
-        .build()
-    {
+    // Where the panel goes on the screen, and its scale.
+    let rect = panel_only.then(|| {
+        let screen = video.display_bounds(0).unwrap_or_else(|e| fail(&e));
+        let (x, y, w, h, sc) = ui::overlay_rect(screen.width(), screen.height());
+        (screen.x() + x, screen.y() + y, w, h, sc)
+    });
+    let popup = level.map(|_| {
+        let screen = video.display_bounds(0).unwrap_or_else(|e| fail(&e));
+        let (x, y, w, h, sc) = ui::volume_rect(screen.width(), screen.height());
+        (screen.x() + x, screen.y() + y, w, h, sc)
+    });
+    let window = match rect.or(popup) {
+        Some((x, y, w, h, _)) => {
+            let mut wb = video.window("LiteGame panel", w, h);
+            // The panel waits off screen: a hidden window can still flash while it is
+            // created. Showing it moves it to its place.
+            let (x, y) = if panel_only { (-32000, -32000) } else { (x, y) };
+            wb.allow_highdpi().position(x, y).borderless().hidden();
+            wb.build().unwrap_or_else(|e| fail(&e.to_string()))
+        }
+        None => make_window(!windowed),
+    };
+    let canvas = match window.into_canvas().accelerated().present_vsync().build() {
         Ok(c) => c,
         // No acceleration (virtual machines, odd drivers): retry in software.
         Err(_) => make_window(false)
@@ -594,10 +713,26 @@ fn main() {
     let (net_tx, net_rx) = std::sync::mpsc::channel();
     status::spawn_monitor(net_tx, waker(events.event_sender()));
 
-    let s = i18n::strings(i18n::detect());
+    let s = i18n::strings(i18n::resolve(settings.language));
     let mut app = App::new(canvas, fonts, s, settings, loader, net_rx, audio);
     let wake: std::sync::Arc<dyn Fn() + Send + Sync> =
         std::sync::Arc::new(waker(events.event_sender()));
+    if let (Some((.., sc)), Some((volume, muted))) = (popup, level) {
+        app.set_stores(Vec::new(), Some(wake));
+        app.start_volume_popup(sc, volume, muted);
+        app.render();
+        app.canvas.window_mut().show();
+        app.float_volume_popup();
+        app.dirty = true;
+        run(&mut app, &mut pump, &gcs, &sdl.mouse());
+        return;
+    }
+    if let Some((.., sc)) = rect {
+        app.set_stores(Vec::new(), Some(wake));
+        app.start_overlay(sc);
+        run(&mut app, &mut pump, &gcs, &sdl.mouse());
+        return;
+    }
     app.set_stores(stores::detect(), Some(wake));
     app.load_wallpaper();
     if has("--demo") {
@@ -606,6 +741,12 @@ fn main() {
         app.rescan_now(); // screenshots navigate right away
     } else {
         app.rescan(); // the scan runs while the boot animation plays
+    }
+    if !windowed && !has("--demo") && !has("--screenshot") {
+        app.apply_on_start(has(platform::FROM_DESKTOP_FLAG));
+    }
+    if has(ui::AFTER_GAME_FLAG) {
+        app.after_game(has(ui::CLOSE_STEAM_FLAG), has(ui::CLOSE_DESKTOP_FLAG));
     }
 
     // --screenshot <file.bmp> [--at <sec>] [--focus feature|side:N|row:R:C]: one frame and exit.
@@ -657,9 +798,27 @@ fn main() {
             let dir = arg_after(&args, "--browse").filter(|v| !v.starts_with("--"));
             app.test_browse(dir.map(String::as_str));
         }
+        // --show-volume: the level shown when the volume buttons are pressed.
+        if has("--show-volume") {
+            app.test_show_volume();
+        }
         // --panel: the quick panel with sample values.
         if has("--panel") {
             app.test_open_panel();
+            match arg_after(&args, "--panel").map(String::as_str) {
+                Some("games") => app.panel_tab(true),
+                Some("system") => app.panel_tab(false),
+                Some("wifi") => app.test_open_wifi(false),
+                Some("bt") => app.test_open_bt(),
+                Some("keyboard") => app.test_open_wifi(true),
+                _ => {}
+            }
+        }
+        if has("--resume") {
+            app.test_open_resume();
+        }
+        if has("--splash") {
+            app.test_open_splash();
         }
         // --menu: game menu of the focused card; --arrange: arrange-favorites mode.
         if has("--menu") {
