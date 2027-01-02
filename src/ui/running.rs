@@ -9,7 +9,7 @@ pub const AFTER_GAME_FLAG: &str = "--after-game";
 pub const CLOSE_STEAM_FLAG: &str = "--close-steam";
 pub const CLOSE_DESKTOP_FLAG: &str = "--close-desktop";
 /// How long a game's window has to be gone to count as closed.
-const GONE_FOR: Duration = Duration::from_secs(2);
+const GONE_FOR: Duration = Duration::from_millis(300);
 /// How long, and how often, the launcher redraws after coming back from a game.
 const REDRAW_FOR: Duration = Duration::from_secs(3);
 const REDRAW_EVERY: Duration = Duration::from_millis(100);
@@ -17,7 +17,7 @@ const REDRAW_EVERY: Duration = Duration::from_millis(100);
 const RESCUE_EVERY: Duration = Duration::from_secs(2);
 
 /// How often the game's window is checked while the launcher is in front.
-const CHECK: Duration = Duration::from_secs(2);
+const CHECK: Duration = Duration::from_millis(500);
 /// A return later than this without the ROG button means the game has ended.
 const STARTING: Duration = Duration::from_secs(15);
 /// A game takes a moment to minimize itself after the launcher comes up.
@@ -317,7 +317,10 @@ impl App {
         self.running
             .as_ref()
             .filter(|r| r.window != 0 || r.gone_since.is_some())
-            .map(|_| Instant::now() + CHECK)
+            .map(|r| match r.gone_since {
+                Some(gone) => gone + GONE_FOR,
+                None => Instant::now() + CHECK,
+            })
     }
 
     /// Whether `id` is the game left open behind the launcher.
