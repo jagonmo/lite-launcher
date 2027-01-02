@@ -62,6 +62,7 @@ mod os {
         String::new()
     }
     pub fn hide_minimized() {}
+    pub fn keep_steam_behind() {}
     pub fn tuck_away() -> Vec<String> {
         Vec::new()
     }
@@ -71,6 +72,7 @@ mod os {
 mod os {
     use std::ffi::c_void;
     use std::ptr::null_mut;
+    use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{CloseHandle, RECT};
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, TerminateProcess,
@@ -80,10 +82,11 @@ mod os {
         ArrangeIconicWindows, FindWindowExW, GetClassNameW, GetDesktopWindow, GetForegroundWindow,
         GetShellWindow, GetSystemMetrics, GetWindowPlacement, GetWindowRect,
         GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
-        SetForegroundWindow, SetWindowPlacement, ShowWindowAsync, SystemParametersInfoW, ARW_HIDE,
-        MINIMIZEDMETRICS, SM_CXSCREEN, SM_CYSCREEN, SPI_SETMINIMIZEDMETRICS, SW_MINIMIZE,
-        SW_RESTORE, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT, WM_CLOSE, WPF_ASYNCWINDOWPLACEMENT,
-        WPF_SETMINPOSITION,
+        SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindowAsync,
+        SystemParametersInfoW, ARW_HIDE, HWND_BOTTOM, MINIMIZEDMETRICS, SM_CXSCREEN, SM_CYSCREEN,
+        SPI_SETMINIMIZEDMETRICS, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT, WM_CLOSE,
+        WPF_ASYNCWINDOWPLACEMENT, WPF_SETMINPOSITION,
     };
 
     pub fn is_ours(window: usize) -> bool {
@@ -165,6 +168,49 @@ mod os {
         // SAFETY: a null or stale window leaves `process` at zero.
         unsafe { GetWindowThreadProcessId(window as *mut c_void, &mut process) };
         program(process)
+    }
+
+    /// For a while, keeps the windows of Steam behind everything, on a thread of its own: its
+    /// "shutting down" notice would otherwise show over the launcher.
+    pub fn keep_steam_behind() {
+        const FOR: Duration = Duration::from_secs(20);
+        const EVERY: Duration = Duration::from_millis(100);
+        std::thread::spawn(|| {
+            let since = Instant::now();
+            while since.elapsed() < FOR {
+                let mut at = null_mut();
+                loop {
+                    // SAFETY: walks the top-level windows; no pointers are dereferenced.
+                    at = unsafe {
+                        FindWindowExW(null_mut(), at, std::ptr::null(), std::ptr::null())
+                    };
+                    if at.is_null() {
+                        break;
+                    }
+                    // SAFETY: a stale handle answers no.
+                    if unsafe { IsWindowVisible(at) } == 0 {
+                        continue;
+                    }
+                    let path = program_of(at as usize).to_lowercase();
+                    if !(path.ends_with(r"\steam.exe") || path.ends_with(r"\steamwebhelper.exe")) {
+                        continue;
+                    }
+                    // SAFETY: only changes the stacking order; stale handles make it fail.
+                    unsafe {
+                        SetWindowPos(
+                            at,
+                            HWND_BOTTOM,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                        )
+                    };
+                }
+                std::thread::sleep(EVERY);
+            }
+        });
     }
 
     /// Without the desktop there is no taskbar, and Windows leaves a minimized game as a
@@ -323,8 +369,8 @@ mod os {
 }
 
 pub use os::{
-    alive, close, front_game, front_name, hide_minimized, is_ours, kill, minimize, minimized,
-    nothing_in_front, program_of, switch_to, tuck_away,
+    alive, close, front_game, front_name, hide_minimized, is_ours, keep_steam_behind, kill,
+    minimize, minimized, nothing_in_front, program_of, switch_to, tuck_away,
 };
 
 #[cfg(test)]

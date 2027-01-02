@@ -1,5 +1,7 @@
 //! The quick panel over a game. It is a window of its own, in a process of its own: on top of
-//! everything, never taking the focus and never touching what is behind it. The process
+//! everything. While shown it takes the focus, so that the game stops reading the controller,
+//! and gives it back when it hides; over a game in exclusive full screen it leaves the focus
+//! alone, as that game would minimize. The process
 //! starts with the launcher and stays, its window hidden until it is asked for, so nothing
 //! is created on top of a game. The launcher writes `show` and `hide` to it and it answers
 //! `closed` when it hides by itself; it ends when the launcher does.
@@ -29,8 +31,10 @@ pub(super) struct Overlay {
     used: Instant,
     raised: Instant,
     shown: bool,
-    /// What the launcher asks for: `true` to show, `false` to hide.
-    commands: Receiver<bool>,
+    /// The window the focus was taken from.
+    back: Option<usize>,
+    /// What the launcher asks for.
+    commands: Receiver<Ask>,
 }
 
 /// The launcher's hold on the panel process.
@@ -48,11 +52,22 @@ enum Event {
     Ended(String),
 }
 
+/// What the launcher asks of the panel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ask {
+    Show,
+    /// Hide, and give the focus back to the game.
+    Hide,
+    /// Hide; the launcher is taking the screen.
+    Drop,
+}
+
 /// A line from the launcher to the panel.
-fn command(line: &str) -> Option<bool> {
+fn command(line: &str) -> Option<Ask> {
     match line.trim() {
-        "show" => Some(true),
-        "hide" => Some(false),
+        "show" => Some(Ask::Show),
+        "hide" => Some(Ask::Hide),
+        "drop" => Some(Ask::Drop),
         _ => None,
     }
 }
@@ -75,13 +90,13 @@ pub fn window_rect(sw: u32, sh: u32) -> (i32, i32, u32, u32, f32) {
 
 /// In the panel process: hands over what the launcher asks, and ends the process when the
 /// launcher closes our input. It ends even if the main thread is stuck.
-fn listen_to_launcher(wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>) -> Receiver<bool> {
+fn listen_to_launcher(wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>) -> Receiver<Ask> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };
-            if let Some(show) = command(&line) {
-                let _ = tx.send(show);
+            if let Some(ask) = command(&line) {
+                let _ = tx.send(ask);
                 if let Some(wake) = &wake {
                     wake();
                 }
@@ -101,12 +116,12 @@ impl App {
     }
 
     pub(super) fn poll_buttons(&mut self) {
-        while let Some(show) = self
+        while let Some(ask) = self
             .overlay
             .as_ref()
             .and_then(|o| o.commands.try_recv().ok())
         {
-            self.show_panel(show);
+            self.answer(ask);
         }
         if let Some(o) = self.overlay.as_mut() {
             if o.shown && o.raised.elapsed() >= RAISE {
@@ -129,14 +144,14 @@ impl App {
                 self.pad_presses
             ));
             match press {
-                Press::Menu if self.panel_floating() => self.close_child(),
+                Press::Menu if self.panel_floating() => self.close_child(Ask::Hide),
                 // Ask the system which window is in front: a missed focus event must not
                 // open the panel behind the game.
                 Press::Menu if os::in_front().unwrap_or(self.focused) => self.toggle_panel(),
                 Press::Menu => self.open_child(),
                 // The ROG button goes to the launcher and, from there, back to the game.
                 Press::Home => {
-                    self.close_child();
+                    self.close_child(Ask::Drop);
                     if os::in_front().unwrap_or(self.focused)
                         || self.waiting_to_resume(os::foreground())
                     {
@@ -167,17 +182,21 @@ impl App {
         }
         // Closed with B or for lack of input: hide, and tell the launcher.
         if self.overlay.as_ref().is_some_and(|o| o.shown) && self.panel.is_none() {
-            self.show_panel(false);
+            self.answer(Ask::Hide);
             let _ = writeln!(std::io::stdout(), "closed");
         }
     }
 
     /// In the panel process: shows or hides the window.
-    fn show_panel(&mut self, show: bool) {
+    fn answer(&mut self, ask: Ask) {
         let Some(o) = self.overlay.as_mut() else {
             return;
         };
-        if !show {
+        if ask != Ask::Show {
+            // While our window is still there: only the one in front may hand the focus on.
+            if let Some(window) = o.back.take().filter(|_| ask == Ask::Hide) {
+                os::give_back(window);
+            }
             o.shown = false;
             self.canvas.window_mut().hide();
             self.close_panel();
@@ -203,6 +222,11 @@ impl App {
         self.render();
         self.canvas.window_mut().show();
         self.float_overlay();
+        let back = os::take_focus();
+        buttons::note(&format!("panel: took the focus: {}", back.is_some()));
+        if let Some(o) = self.overlay.as_mut() {
+            o.back = back.or(o.back);
+        }
         self.dirty = true;
     }
 
@@ -214,12 +238,12 @@ impl App {
     /// Waits to be asked for. Not in SDL's own wait: with a controller connected that one
     /// wakes every millisecond.
     pub fn doze(&mut self, at_most: Duration) {
-        if let Some(Ok(show)) = self
+        if let Some(Ok(ask)) = self
             .overlay
             .as_ref()
             .map(|o| o.commands.recv_timeout(at_most))
         {
-            self.show_panel(show);
+            self.answer(ask);
         }
     }
 
@@ -297,11 +321,11 @@ impl App {
         buttons::note("panel: shown");
     }
 
-    fn close_child(&mut self) {
+    fn close_child(&mut self, how: Ask) {
         if !self.panel_floating() {
             return;
         }
-        self.tell_panel("hide");
+        self.tell_panel(if how == Ask::Drop { "drop" } else { "hide" });
         if let Some(c) = self.child.as_mut() {
             c.shown = false;
         }
@@ -320,7 +344,7 @@ impl App {
             return;
         }
         buttons::note("game minimized: panel moves to the launcher");
-        self.close_child();
+        self.close_child(Ask::Drop);
         self.come_to_launcher();
         self.toggle_panel();
     }
@@ -356,6 +380,7 @@ impl App {
             used: Instant::now(),
             raised: Instant::now(),
             shown: false,
+            back: None,
             commands,
         });
         // No boot animation here, and not by changing the setting: the panel saves them all.
@@ -363,7 +388,7 @@ impl App {
         self.quick_start = true;
     }
 
-    /// Once the window is shown: keep it above everything, without the focus.
+    /// Once the window is shown: keep it above everything.
     pub fn float_overlay(&mut self) {
         let (w, h) = self.canvas.window().size();
         let radius = self.overlay.as_ref().map_or(0.0, |o| 28.0 * o.sc);
@@ -405,6 +430,9 @@ pub(super) mod os {
     use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_MENU};
+    use windows_sys::Win32::UI::Shell::{
+        SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
         GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW,
@@ -495,8 +523,8 @@ pub(super) mod os {
         Some(process == unsafe { GetCurrentProcessId() })
     }
 
-    /// Keeps our window above the others without ever giving it the focus (so a tap on it
-    /// does not take it from the game either), and out of the task switcher.
+    /// Keeps our window above the others and out of the task switcher. Showing it does not
+    /// give it the focus; `take_focus` does that.
     pub fn float_above() {
         if let Some(window) = ours() {
             // SAFETY: changes style bits of our own window.
@@ -507,6 +535,39 @@ pub(super) mod os {
             }
         }
         order(HWND_TOPMOST);
+    }
+
+    /// Takes the focus, so that the game stops reading the controller. Returns the window it
+    /// was taken from, or `None` if it was left where it was.
+    pub fn take_focus() -> Option<usize> {
+        let window = ours()?;
+        let mut state = 0;
+        // SAFETY: `state` is a valid number to fill.
+        let known = unsafe { SHQueryUserNotificationState(&mut state) } >= 0;
+        // A game in exclusive full screen minimizes when it loses the focus.
+        if known && state == QUNS_RUNNING_D3D_FULL_SCREEN {
+            return None;
+        }
+        let before = foreground() as *mut c_void;
+        if before.is_null() || before == window {
+            return None;
+        }
+        // SAFETY: changes style bits of our own window, then asks for the focus.
+        unsafe {
+            let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+            SetWindowLongPtrW(window, GWL_EXSTYLE, style & !(WS_EX_NOACTIVATE as isize));
+            claim_foreground();
+            SetForegroundWindow(window);
+        }
+        (foreground() == window as usize).then_some(before as usize)
+    }
+
+    /// Hands the focus back, if it is still ours to hand.
+    pub fn give_back(window: usize) {
+        if ours().is_some_and(|w| w as usize == foreground()) {
+            // SAFETY: a stale handle makes the call fail.
+            unsafe { SetForegroundWindow(window as *mut c_void) };
+        }
     }
 
     /// Puts our window in front. Only calls that return even when the program in front is
@@ -541,6 +602,10 @@ pub(super) mod os {
     }
     pub fn to_front() {}
     pub fn float_above() {}
+    pub fn take_focus() -> Option<usize> {
+        None
+    }
+    pub fn give_back(_: usize) {}
     pub fn raise() {}
     pub fn describe() -> String {
         String::new()
@@ -559,8 +624,9 @@ mod tests {
 
     #[test]
     fn panel_commands() {
-        assert_eq!(command("show\r"), Some(true));
-        assert_eq!(command("hide"), Some(false));
+        assert_eq!(command("show\r"), Some(Ask::Show));
+        assert_eq!(command("hide"), Some(Ask::Hide));
+        assert_eq!(command("drop"), Some(Ask::Drop));
         assert_eq!(command("closed"), None);
     }
 }

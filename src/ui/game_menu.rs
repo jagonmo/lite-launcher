@@ -151,6 +151,9 @@ impl App {
         if game.is_some_and(|g| self.left_running(&g.id)) {
             v.insert(1, MenuItem::Close);
         }
+        if game.is_some_and(|g| crate::artfetch::may_choose(g, &crate::artfetch::root())) {
+            v.push(MenuItem::Cover);
+        }
         // Games and apps added by hand can be removed from games.json here.
         if game.is_some_and(|g| library::custom::entry_path(g).is_some()) {
             v.push(MenuItem::Remove);
@@ -199,6 +202,7 @@ impl App {
             MenuItem::Close => self.close_game(),
             MenuItem::Favorite => self.toggle_favorite(m.game),
             MenuItem::Arrange => self.start_arrange(),
+            MenuItem::Cover => self.pick_cover(m.game),
             MenuItem::Remove => self.remove_manual(m.game),
         }
     }
@@ -366,6 +370,7 @@ impl App {
                 MenuItem::Favorite if fav => s.remove_fav,
                 MenuItem::Favorite => s.add_fav,
                 MenuItem::Arrange => s.arrange,
+                MenuItem::Cover => s.choose_cover,
                 MenuItem::Remove => s.remove_lib,
             };
             let rh = if it == MenuItem::Arrange && !enabled {
