@@ -358,8 +358,9 @@ impl App {
             shown: false,
             commands,
         });
+        // No boot animation here, and not by changing the setting: the panel saves them all.
         self.boot_done = true;
-        self.settings.boot_animation = false;
+        self.quick_start = true;
     }
 
     /// Once the window is shown: keep it above everything, without the focus.
