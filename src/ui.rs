@@ -1054,6 +1054,9 @@ impl App {
         }
         let Some(st) = self.stores.get(i) else { return };
         let name = st.name;
+        if st.id == "steam" {
+            crate::screen::keep_steam_behind();
+        }
         stores::close(st);
         self.set_status(i18n::fill(self.s.closing, name));
         self.refresh_stores(&[1500, 5000, 12000]);
@@ -1824,6 +1827,7 @@ impl App {
             std::thread::sleep(Duration::from_secs(3));
             let game_over = crate::platform::steam_running_app().is_none();
             if game_over && crate::platform::steam_active() {
+                crate::screen::keep_steam_behind();
                 crate::platform::open_uri("steam://exit");
             }
             let _ = tx.send(game_over);
