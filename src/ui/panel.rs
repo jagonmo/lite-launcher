@@ -54,11 +54,9 @@ fn tab_count(dev_mode: bool) -> usize {
     }
 }
 
-/// The commit this was built from, to know from a photo which version is running.
-fn build() -> &'static str {
-    option_env!("GITHUB_SHA")
-        .and_then(|s| s.get(..7))
-        .unwrap_or("dev")
+/// The number of the GitHub build, to know from a photo which version is running.
+fn build() -> String {
+    option_env!("GITHUB_RUN_NUMBER").map_or("dev".into(), |n| format!("#{n}"))
 }
 
 /// What the power row can do, chosen with left and right.

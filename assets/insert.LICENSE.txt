@@ -1,4 +1,4 @@
-cartridge.wav is made from the "cream" switch recordings of kbsim
+insert.wav is made from the "cream" switch recordings of kbsim
 (https://github.com/tplai/kbsim), under this license:
 
 Copyright (c) Thomas Lai
