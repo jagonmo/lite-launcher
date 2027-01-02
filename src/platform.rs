@@ -191,6 +191,7 @@ fn open_with_borrowed_shell(program: &str, args: &[String]) -> bool {
     let args = args.to_vec();
     std::thread::spawn(move || {
         *borrowed_since() = Some(std::time::Instant::now());
+        mark_explorer_start();
         let _ = spawn_detached(Command::new("explorer.exe"));
         for _ in 0..40 {
             if !no_shell() {
@@ -303,7 +304,6 @@ pub fn game_mode_from(var: impl Fn(&str) -> Option<String>) -> bool {
 #[cfg(windows)]
 pub fn boot_hidden(waited: std::time::Duration) -> bool {
     use std::time::Duration;
-    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowThreadProcessId,
@@ -312,19 +312,55 @@ pub fn boot_hidden(waited: std::time::Duration) -> bool {
     const LIMIT: Duration = Duration::from_secs(8);
     const SPLASH: Duration = Duration::from_millis(1500);
     let mut owner = 0;
-    let mut length = 0;
-    // SAFETY: both numbers are valid to fill; a null buffer only asks for the length.
-    let (front, packaged) = unsafe {
+    // SAFETY: the number is valid to fill.
+    let front = unsafe {
         GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
-        // APPMODEL_ERROR_NO_PACKAGE (15700) is the answer outside a package.
-        let packaged = GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) != 15700;
-        (owner == GetCurrentProcessId(), packaged)
+        owner == GetCurrentProcessId()
     };
-    waited < LIMIT && (!front || (packaged && waited < SPLASH))
+    waited < LIMIT && (!front || (is_packaged() && waited < SPLASH))
 }
 
 #[cfg(not(windows))]
 pub fn boot_hidden(_: std::time::Duration) -> bool {
+    false
+}
+
+/// Starting Explorer inside Xbox mode makes Windows start its home app, LiteGame, once more.
+/// That copy would close the desktop that was just asked for, so the one asking leaves a mark.
+#[cfg(windows)]
+pub fn mark_explorer_start() {
+    let _ = std::fs::write(explorer_mark(), "");
+}
+
+/// Whether this copy was started by that, and has nothing to do.
+#[cfg(windows)]
+pub fn explorer_just_started() -> bool {
+    const ECHO: std::time::Duration = std::time::Duration::from_secs(15);
+    std::fs::metadata(explorer_mark())
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < ECHO))
+}
+
+#[cfg(not(windows))]
+pub fn explorer_just_started() -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn explorer_mark() -> PathBuf {
+    config_dir_in_use().join("explorer-start")
+}
+
+#[cfg(windows)]
+pub fn is_packaged() -> bool {
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    let mut length = 0;
+    // SAFETY: a null buffer only asks for the length; 15700 means "not in a package".
+    unsafe { GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) != 15700 }
+}
+
+#[cfg(not(windows))]
+pub fn is_packaged() -> bool {
     false
 }
 

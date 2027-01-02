@@ -1686,7 +1686,13 @@ impl App {
         } else {
             self.boot_released = true;
             if cfg!(windows) {
-                crate::buttons::note(&format!("boot: shown after {} ms", since_start.as_millis()));
+                crate::buttons::note(&format!(
+                    "boot: {} ms, animation {}, app {}, after game {}",
+                    since_start.as_millis(),
+                    self.settings.boot_animation,
+                    crate::platform::is_packaged(),
+                    self.quick_start,
+                ));
             }
         }
     }
