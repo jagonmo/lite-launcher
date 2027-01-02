@@ -562,6 +562,8 @@ pub struct App {
     /// Settings: selected section and focused option (`None` = the section list).
     set_sec: usize,
     set_item: Option<usize>,
+    /// How far the settings list is scrolled, in design pixels.
+    set_scroll: f32,
     set_since: Instant,
 }
 
@@ -709,6 +711,7 @@ impl App {
             wake: None,
             set_sec: 0,
             set_item: None,
+            set_scroll: 0.0,
             set_since: Instant::now(),
         }
     }

@@ -406,16 +406,33 @@ impl App {
         let row_w = l.w - x0 - 64.0 * sc;
         let title = self.section_name(self.set_sec);
         self.draw_text(title, 44.0 * sc, true, None, x0, 40.0 * sc, WHITE, p);
-        let mut y = 140.0 * sc;
+        let top = 140.0 * sc;
+        let mut y = top;
 
         if self.set_sec == SEC_ABOUT {
             self.draw_about(x0, y, row_w, sc, p);
             return;
         }
 
-        for (i, it) in items(self.set_sec).into_iter().enumerate() {
+        // A list longer than the screen follows the focused row.
+        let list = items(self.set_sec);
+        let heights: Vec<f32> = list.iter().map(|&it| item_h(it)).collect();
+        let bottom = l.h - 110.0 * sc;
+        self.set_scroll = scrolled(
+            &heights,
+            self.set_item,
+            self.set_scroll,
+            (bottom - top) / sc,
+        );
+        y -= self.set_scroll * sc;
+
+        for (i, it) in list.into_iter().enumerate() {
             let h = item_h(it) * sc;
             let rh = h - 14.0 * sc;
+            if y < top - 1.0 || y + rh > bottom + 1.0 {
+                y += h;
+                continue;
+            }
             let focused = self.set_item == Some(i) && !self.mouse_away;
             let rk = self.shape(format!("rr:{row_w:.0}x{rh:.0}:row"), || {
                 gfx::round_rect(row_w as u32, rh as u32, 16.0 * sc)
@@ -808,6 +825,17 @@ fn open_folder(dir: &std::path::Path) {
     }
 }
 
+/// The list's scroll that keeps row `item` fully in `room`, moving as little as possible.
+/// With no row focused the list is at its start.
+fn scrolled(heights: &[f32], item: Option<usize>, scroll: f32, room: f32) -> f32 {
+    let Some(i) = item.filter(|&i| i < heights.len()) else {
+        return 0.0;
+    };
+    let top: f32 = heights[..i].iter().sum();
+    let end = top + heights[i];
+    scroll.max(end - room).min(top).max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -827,5 +855,15 @@ mod tests {
         assert_eq!(items(2).len(), 1);
         assert_eq!(items(3).len(), 3);
         assert!(items(SEC_ABOUT).is_empty());
+    }
+
+    #[test]
+    fn long_lists_follow_the_focus() {
+        let rows = [100.0; 6];
+        assert_eq!(scrolled(&rows, None, 200.0, 300.0), 0.0);
+        assert_eq!(scrolled(&rows, Some(1), 0.0, 300.0), 0.0);
+        assert_eq!(scrolled(&rows, Some(5), 0.0, 300.0), 300.0);
+        assert_eq!(scrolled(&rows, Some(4), 300.0, 300.0), 300.0);
+        assert_eq!(scrolled(&rows, Some(1), 300.0, 300.0), 100.0);
     }
 }
