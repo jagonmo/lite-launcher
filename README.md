@@ -106,7 +106,9 @@ services a handheld used only for games does not need, printing and file sharing
 
 **Game resolution** and **game refresh rate** (Windows) are picked with left and right. They
 apply while a game runs and the screen goes back to normal in the launcher, so it stays sharp.
-"Native" leaves the screen as it is. The ASUS ROG button goes back to the launcher with the\ngame still open: its large card says it is running and offers **Resume**. Power chooses between sleep,
+"Native" leaves the screen as it is. The ASUS ROG button goes back to the launcher with the\ngame still open: its large card says it is running and offers **Resume**. **X** on that card has
+**Close game**, which asks the game to close (unsaved progress may be lost); if it stays
+open, the same item becomes **Force close**. Power chooses between sleep,
 restart and shut down. On Windows, LiteGame starts afresh (without the boot animation) once a game
 closes. **Switch to desktop** brings Explorer back, leaves Windows' Xbox mode if it is on (as Win+F11
 does) and minimizes the launcher; the same row then offers

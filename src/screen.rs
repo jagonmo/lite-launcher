@@ -39,6 +39,12 @@ mod os {
         false
     }
     pub fn switch_to(_: usize) {}
+    pub fn close(_: usize) -> bool {
+        false
+    }
+    pub fn kill(_: usize) -> bool {
+        false
+    }
     pub fn minimize(_: usize) {}
     pub fn nothing_in_front() -> bool {
         false
@@ -64,16 +70,17 @@ mod os {
     use std::ptr::null_mut;
     use windows_sys::Win32::Foundation::{CloseHandle, RECT};
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, TerminateProcess,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         ArrangeIconicWindows, FindWindowExW, GetClassNameW, GetDesktopWindow, GetForegroundWindow,
         GetShellWindow, GetSystemMetrics, GetWindowPlacement, GetWindowRect,
-        GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow,
-        SetWindowPlacement, ShowWindowAsync, SystemParametersInfoW, ARW_HIDE, MINIMIZEDMETRICS,
-        SM_CXSCREEN, SM_CYSCREEN, SPI_SETMINIMIZEDMETRICS, SW_MINIMIZE, SW_RESTORE,
-        SW_SHOWMINNOACTIVE, WINDOWPLACEMENT, WPF_ASYNCWINDOWPLACEMENT, WPF_SETMINPOSITION,
+        GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
+        SetForegroundWindow, SetWindowPlacement, ShowWindowAsync, SystemParametersInfoW, ARW_HIDE,
+        MINIMIZEDMETRICS, SM_CXSCREEN, SM_CYSCREEN, SPI_SETMINIMIZEDMETRICS, SW_MINIMIZE,
+        SW_RESTORE, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT, WM_CLOSE, WPF_ASYNCWINDOWPLACEMENT,
+        WPF_SETMINPOSITION,
     };
 
     pub fn is_ours(window: usize) -> bool {
@@ -206,13 +213,13 @@ mod os {
                 continue;
             }
             let moved = match minimized {
-                true if move_off_screen(at) => " min, moved",
-                true => " min, not moved",
+                true if move_off_screen(at) => "moved ",
+                true => "not moved ",
                 false => "",
             };
             let path = program(process);
             seen.push(format!(
-                "win {} {} {w}x{h}@{},{}{moved}",
+                "win {moved}{} {} {w}x{h}@{},{}",
                 path.rsplit('\\').next().unwrap_or_default(),
                 String::from_utf16_lossy(&class[..len.max(0) as usize]),
                 r.left,
@@ -265,6 +272,32 @@ mod os {
         }
     }
 
+    /// Asks a window to close without waiting; `false` if the request could not be sent,
+    /// as happens with programs run as administrator.
+    pub fn close(window: usize) -> bool {
+        // SAFETY: posts a message without pointers; a stale handle makes the call fail.
+        alive(window) && unsafe { PostMessageW(window as *mut c_void, WM_CLOSE, 0, 0) != 0 }
+    }
+
+    /// Ends the process that owns a window.
+    pub fn kill(window: usize) -> bool {
+        if !alive(window) || is_ours(window) {
+            return false;
+        }
+        let mut process = 0;
+        // SAFETY: a stale handle leaves `process` at zero; the process handle is closed once.
+        unsafe {
+            GetWindowThreadProcessId(window as *mut c_void, &mut process);
+            let handle = OpenProcess(PROCESS_TERMINATE, 0, process);
+            if handle.is_null() {
+                return false;
+            }
+            let ended = TerminateProcess(handle, 1) != 0;
+            CloseHandle(handle);
+            ended
+        }
+    }
+
     /// Gives the screen to another program's window; we must be the one in front.
     pub fn switch_to(window: usize) {
         let window = window as *mut c_void;
@@ -279,8 +312,8 @@ mod os {
 }
 
 pub use os::{
-    alive, front_game, front_name, hide_minimized, is_ours, minimize, minimized, nothing_in_front,
-    switch_to, tuck_away,
+    alive, close, front_game, front_name, hide_minimized, is_ours, kill, minimize, minimized,
+    nothing_in_front, switch_to, tuck_away,
 };
 
 #[cfg(test)]
