@@ -796,12 +796,21 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
                     unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
                 }
                 // With no shell running, Explorer starts as the desktop again.
+                crate::platform::mark_explorer_start();
                 if let Err(e) = Command::new("explorer.exe").spawn() {
                     crate::buttons::note(&format!("desktop: Explorer did not start: {e}"));
                 }
-                std::thread::sleep(std::time::Duration::from_secs(2));
-                // SAFETY: only returns a window handle, null when no desktop shell runs.
-                let shell = !unsafe { GetShellWindow() }.is_null();
+                // Leaving Xbox mode needs the shell: without it Windows has no one to ask.
+                let mut shell = false;
+                for _ in 0..30 {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    // SAFETY: only returns a window handle, null when no desktop shell runs.
+                    shell = !unsafe { GetShellWindow() }.is_null();
+                    if shell {
+                        break;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
                 crate::buttons::note(&format!("desktop: shell running: {shell}"));
                 leave_xbox_mode();
             }

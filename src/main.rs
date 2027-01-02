@@ -723,6 +723,10 @@ fn main() {
         run(&mut app, &mut pump, &gcs, &sdl.mouse());
         return;
     }
+    if !windowed && !has(ui::AFTER_GAME_FLAG) && platform::explorer_just_started() {
+        buttons::note("desktop: second start ignored");
+        return;
+    }
     app.set_stores(stores::detect(), Some(wake));
     app.load_wallpaper();
     if has("--demo") {
