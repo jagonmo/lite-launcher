@@ -336,6 +336,26 @@ pub fn learn(id: &str, exe: &str) {
     }
 }
 
+fn alt_enter_file() -> PathBuf {
+    crate::platform::config_dir_in_use().join("alt-enter.json")
+}
+
+/// Whether a game leaves exclusive full screen with Alt+Enter: `None` if it was not tried.
+pub fn alt_enter(id: &str) -> Option<bool> {
+    let all = parse(&std::fs::read_to_string(alt_enter_file()).unwrap_or_default());
+    all.get(id).and_then(Value::as_bool)
+}
+
+/// Remembers whether Alt+Enter is worth trying in a game.
+pub fn set_alt_enter(id: &str, useful: bool) {
+    let file = alt_enter_file();
+    let mut all = parse(&std::fs::read_to_string(&file).unwrap_or_default());
+    all.insert(id.to_string(), Value::from(useful));
+    if let Err(e) = std::fs::write(&file, Value::Object(all).to_string()) {
+        crate::buttons::note(&format!("borderless: not saved: {e}"));
+    }
+}
+
 /// Before a game starts: switches it from exclusive full screen to borderless, if its
 /// program is already known. `size` is the resolution it will run at.
 pub fn apply(id: &str, size: (u32, u32)) {
