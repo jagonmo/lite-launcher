@@ -344,6 +344,7 @@ impl App {
             return;
         }
         buttons::note("game minimized: panel moves to the launcher");
+        self.game_minimized();
         self.close_child(Ask::Drop);
         self.come_to_launcher();
         self.toggle_panel();
@@ -370,6 +371,7 @@ impl App {
     /// The panel saves what is chosen in it; do not write over that with older values.
     fn reload_settings(&mut self) {
         self.settings = crate::settings::load();
+        self.s = i18n::strings(i18n::resolve(self.settings.language));
     }
 
     /// Turns this process into the panel: nothing else is drawn, and it ends when closed.
@@ -429,7 +431,9 @@ pub(super) mod os {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_MENU};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        keybd_event, KEYEVENTF_KEYUP, VK_MENU, VK_RETURN,
+    };
     use windows_sys::Win32::UI::Shell::{
         SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN,
     };
@@ -537,15 +541,35 @@ pub(super) mod os {
         order(HWND_TOPMOST);
     }
 
+    /// Whether a game has the screen in exclusive full screen.
+    pub fn exclusive() -> bool {
+        let mut state = 0;
+        // SAFETY: `state` is a valid number to fill.
+        let known = unsafe { SHQueryUserNotificationState(&mut state) } >= 0;
+        known && state == QUNS_RUNNING_D3D_FULL_SCREEN
+    }
+
+    /// Presses Alt+Enter in the program in front, which takes most games in and out of
+    /// exclusive full screen.
+    pub fn press_alt_enter() {
+        const KEYS: [(u16, u8, u32); 4] = [
+            (VK_MENU, 0x38, 0),
+            (VK_RETURN, 0x1C, 0),
+            (VK_RETURN, 0x1C, KEYEVENTF_KEYUP),
+            (VK_MENU, 0x38, KEYEVENTF_KEYUP),
+        ];
+        for (key, scan, flags) in KEYS {
+            // SAFETY: synthesizes key presses, each with its release.
+            unsafe { keybd_event(key as u8, scan, flags, 0) };
+        }
+    }
+
     /// Takes the focus, so that the game stops reading the controller. Returns the window it
     /// was taken from, or `None` if it was left where it was.
     pub fn take_focus() -> Option<usize> {
         let window = ours()?;
-        let mut state = 0;
-        // SAFETY: `state` is a valid number to fill.
-        let known = unsafe { SHQueryUserNotificationState(&mut state) } >= 0;
         // A game in exclusive full screen minimizes when it loses the focus.
-        if known && state == QUNS_RUNNING_D3D_FULL_SCREEN {
+        if exclusive() {
             return None;
         }
         let before = foreground() as *mut c_void;
@@ -606,6 +630,10 @@ pub(super) mod os {
         None
     }
     pub fn give_back(_: usize) {}
+    pub fn exclusive() -> bool {
+        false
+    }
+    pub fn press_alt_enter() {}
     pub fn raise() {}
     pub fn describe() -> String {
         String::new()

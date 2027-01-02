@@ -711,7 +711,7 @@ fn main() {
     let (net_tx, net_rx) = std::sync::mpsc::channel();
     status::spawn_monitor(net_tx, waker(events.event_sender()));
 
-    let s = i18n::strings(i18n::detect());
+    let s = i18n::strings(i18n::resolve(settings.language));
     let mut app = App::new(canvas, fonts, s, settings, loader, net_rx, audio);
     let wake: std::sync::Arc<dyn Fn() + Send + Sync> =
         std::sync::Arc::new(waker(events.event_sender()));
