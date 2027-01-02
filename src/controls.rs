@@ -22,6 +22,8 @@ pub struct State {
     pub mode: Option<Mode>,
     /// Console mode: the Windows desktop (Explorer) and Game Bar are closed.
     pub console: Option<bool>,
+    /// The desktop is up as the user asked: the launcher is done.
+    pub at_desktop: bool,
     /// Whether the ASUS performance modes can be chosen.
     pub performance: Option<bool>,
 }
@@ -240,7 +242,7 @@ fn worker(rx: Receiver<Cmd>, own: Sender<Cmd>, send: impl Fn(State) -> bool) {
                     send(st.clone());
                 }
                 Cmd::Console(on) => {
-                    os.set_console(on);
+                    st.at_desktop = os.set_console(on);
                     os.read_display(&mut st);
                     send(st.clone());
                 }
@@ -475,8 +477,9 @@ mod os {
         std::mem::transmute_copy(&*table.add(i))
     }
 
-    /// Leaves Windows' Xbox mode (the full screen experience), if it is on.
-    fn leave_xbox_mode() {
+    /// Leaves Windows' Xbox mode (the full screen experience), if it is on. Returns whether
+    /// it is off in the end.
+    fn leave_xbox_mode() -> bool {
         type Active = unsafe extern "system" fn() -> i32;
         type Set = unsafe extern "system" fn(i32) -> HRESULT;
         let dll: Vec<u16> = "api-ms-win-gaming-experience-l1-1-0.dll\0"
@@ -486,16 +489,16 @@ mod os {
         unsafe {
             let lib = LoadLibraryW(dll.as_ptr());
             if lib.is_null() {
-                return;
+                return true;
             }
             let find = |name: &std::ffi::CStr| GetProcAddress(lib, name.as_ptr().cast());
             let Some(active) = find(c"IsGamingFullScreenExperienceActive") else {
-                return;
+                return true;
             };
             let active: Active = std::mem::transmute(active);
             if active() == 0 {
                 crate::buttons::note("desktop: not in Xbox mode");
-                return;
+                return true;
             }
             // Windows lets only packaged gaming apps ask; the rest press what the user would.
             let set = find(c"SetGamingFullScreenExperience")
@@ -514,7 +517,7 @@ mod os {
                     crate::buttons::note(&format!("desktop: asked Windows, result {result:#x}"));
                     if ended() {
                         crate::buttons::note("desktop: left Xbox mode");
-                        return;
+                        return true;
                     }
                 }
             }
@@ -533,6 +536,7 @@ mod os {
                 .iter()
                 .any(|p| p.starts_with("Microsoft.XboxGamingOverlay_"));
             crate::buttons::note(&format!("desktop: left {left}, Game Bar installed {bar}"));
+            left
         }
     }
 
@@ -786,7 +790,8 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
             }
         }
 
-        pub fn set_console(&mut self, on: bool) {
+        /// Returns whether the desktop is up, out of Xbox mode.
+        pub fn set_console(&mut self, on: bool) -> bool {
             if on {
                 let mut kill = Command::new("taskkill");
                 kill.arg("/F");
@@ -799,7 +804,9 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
                 if self.volume_keys.is_none() {
                     self.volume_keys = listen_volume(self.tx.clone());
                 }
+                false
             } else {
+                crate::platform::add_desktop_shortcut();
                 // Chosen by the user: it is no longer on loan.
                 crate::platform::take_borrowed_shell();
                 if let Some(thread) = self.volume_keys.take() {
@@ -825,8 +832,9 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
                 crate::buttons::note(&format!("desktop: shell running: {shell}"));
                 // Each step may make Windows start the home app again, some seconds later.
                 crate::platform::mark_explorer_start();
-                leave_xbox_mode();
+                let left = leave_xbox_mode();
                 crate::platform::mark_explorer_start();
+                shell && left
             }
         }
 
@@ -955,7 +963,9 @@ mod os {
         pub fn read_display(&mut self, _: &mut State) {}
         pub fn set_display(&mut self, _: super::Mode) {}
         pub fn reset_display(&mut self) {}
-        pub fn set_console(&mut self, _: bool) {}
+        pub fn set_console(&mut self, _: bool) -> bool {
+            false
+        }
         pub fn tidy(&mut self) {}
         pub fn sweep(&mut self) {}
         pub fn set_output(&mut self, _: &str) {}

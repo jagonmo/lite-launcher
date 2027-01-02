@@ -118,8 +118,9 @@ Unreal's `GameUserSettings.ini` is copied to `GameUserSettings.ini.litegame-back
 first change; Unity keeps the choice in the registry. Other engines are left alone. Power chooses between sleep,
 restart and shut down. On Windows, LiteGame starts afresh (without the boot animation) once a game
 closes. **Switch to desktop** brings Explorer back, leaves Windows' Xbox mode if it is on (as Win+F11
-does) and minimizes the launcher; the same row then offers
-to go back to console mode (press twice), which closes Explorer and Game Bar. With **Start in
+does), puts a **LiteGame** shortcut on the desktop and closes LiteGame. The shortcut (or a restart)
+goes back to console mode, which closes Explorer and Game Bar; it does not turn Xbox mode on again,
+a restart does. If Windows refuses to leave Xbox mode, LiteGame stays open, minimized. With **Start in
 console mode** (Settings → Appearance, Windows, off by default) that happens on every full-screen
 start. If the desktop is gone and the launcher is closed, press Ctrl+Shift+Esc and run `explorer`.
 
@@ -333,6 +334,7 @@ Useful options while developing:
 | Option | What it does |
 |--------|--------------|
 | `--windowed` | 1280×720 window instead of full screen |
+| `--from-desktop` | Close the Windows desktop on start (the desktop shortcut uses it) |
 | `--list` | Prints the detected games and exits (on Windows: `LiteGame.exe --list > games.txt`) |
 | `--add <path> [--name <name>]` | Adds a game/app to `games.json` |
 | `--launch "<name>"` | Opens a game by name and exits (useful for shortcuts) |

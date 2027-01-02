@@ -157,8 +157,8 @@ impl App {
     }
 
     /// Full-screen start: apply the chosen performance mode and, with "start in console
-    /// mode" on, close the desktop.
-    pub fn apply_on_start(&mut self) {
+    /// mode" on or when opened with the desktop's shortcut, close the desktop.
+    pub fn apply_on_start(&mut self, from_desktop: bool) {
         self.listen_buttons();
         if cfg!(windows) {
             self.start_panel_process();
@@ -166,7 +166,7 @@ impl App {
         if let Some(mode) = self.settings.performance {
             self.send_control(Cmd::Performance(mode));
         }
-        if self.settings.console_on_start {
+        if self.settings.console_on_start || from_desktop {
             self.send_control(Cmd::Console(true));
             self.sweep();
         }
@@ -209,6 +209,7 @@ impl App {
                 hz: 120,
             }),
             console: Some(false),
+            at_desktop: false,
             performance: Some(true),
         };
     }
@@ -269,6 +270,11 @@ impl App {
             self.dirty |= self.controls != st;
             let pressed = st.volume_presses != self.controls.volume_presses;
             self.controls = st;
+            if self.controls.at_desktop {
+                // As on SteamOS: nothing stays behind; the desktop has a shortcut to return.
+                crate::buttons::note("desktop: closing the launcher");
+                self.quit = true;
+            }
             if let (true, Some(v)) = (pressed, self.controls.volume) {
                 self.show_volume(v, self.controls.muted);
             }
