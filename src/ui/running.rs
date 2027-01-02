@@ -261,12 +261,18 @@ impl App {
 
     /// The process to pause while the panel is open: only the game we started, and in front.
     pub(super) fn game_to_pause(&self) -> Option<u32> {
-        let r = self.running.as_ref().filter(|_| self.settings.pause_game)?;
         let front = super::overlay::os::foreground();
-        if front != r.window || screen::front_game() != Some(true) {
-            return None;
-        }
-        screen::process_of(front)
+        let why_not = match &self.running {
+            _ if !self.settings.pause_game => "the setting is off",
+            None => "not started from here",
+            Some(r) if r.window != front => "another window is in front",
+            Some(_) if screen::front_game().is_none() => "not a game",
+            Some(_) => {
+                return screen::process_of(front);
+            }
+        };
+        crate::buttons::note(&format!("panel: game not paused: {why_not}"));
+        None
     }
 
     /// The panel made the game minimize: more care is taken from now on.
