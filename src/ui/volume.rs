@@ -55,8 +55,9 @@ pub fn window_rect(sw: u32, sh: u32) -> (i32, i32, u32, u32, f32) {
 impl App {
     /// A volume button changed the level.
     pub(super) fn show_volume(&mut self, volume: u8, muted: bool) {
-        // An open panel already shows it.
-        if self.panel.is_some() || self.child.is_some() {
+        // An open panel already shows it. The panel's process is always there: what counts is
+        // whether it is on screen.
+        if self.panel.is_some() || self.panel_floating() {
             return;
         }
         if os::in_front().unwrap_or(self.focused) {

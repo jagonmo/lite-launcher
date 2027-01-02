@@ -500,16 +500,21 @@ mod os {
             // Windows lets only packaged gaming apps ask; the rest press what the user would.
             let set = find(c"SetGamingFullScreenExperience")
                 .map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Set>(f));
+            // An accepted request is not proof: wait to see the mode really end.
+            let ended = || {
+                (0..15).any(|_| {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    active() == 0
+                })
+            };
             if let Some(set) = set {
-                let result = set(0);
-                crate::buttons::note(&format!("desktop: asked Windows, result {result:#x}"));
-                // An accepted request is not proof: wait to see the mode really end.
-                if result >= 0 {
-                    for _ in 0..15 {
-                        if active() == 0 {
-                            return;
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(200));
+                // Refused while the shell that has just started is still registering itself.
+                for _ in 0..3 {
+                    let result = set(0);
+                    crate::buttons::note(&format!("desktop: asked Windows, result {result:#x}"));
+                    if ended() {
+                        crate::buttons::note("desktop: left Xbox mode");
+                        return;
                     }
                 }
             }
@@ -522,6 +527,12 @@ mod os {
             ] {
                 keybd_event(key as u8, 0, flags, 0);
             }
+            // Game Bar takes part in leaving the mode: say whether it is installed.
+            let left = ended();
+            let bar = crate::library::xbox::installed_packages()
+                .iter()
+                .any(|p| p.starts_with("Microsoft.XboxGamingOverlay_"));
+            crate::buttons::note(&format!("desktop: left {left}, Game Bar installed {bar}"));
         }
     }
 

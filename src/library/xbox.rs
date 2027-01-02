@@ -101,7 +101,7 @@ pub fn to_game(m: &Manifest, family: &str, folder_name: &str, content: &std::pat
 
 /// Installed package full names (`Name_Version_Arch__PublisherId`) from the user's registry.
 #[cfg(windows)]
-fn installed_packages() -> Vec<String> {
+pub fn installed_packages() -> Vec<String> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(

@@ -290,7 +290,7 @@ impl App {
         });
     }
 
-    fn panel_floating(&self) -> bool {
+    pub(super) fn panel_floating(&self) -> bool {
         self.child.as_ref().is_some_and(|c| c.shown)
     }
 
