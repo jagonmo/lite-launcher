@@ -45,6 +45,21 @@ impl Store {
     }
 }
 
+/// The id of the store that a game's `platform` comes from.
+pub fn of_platform(platform: &str) -> Option<&'static str> {
+    Some(match platform {
+        "Steam" => "steam",
+        "Epic" => "epic",
+        "Xbox" => "xbox",
+        "GOG" => "gog",
+        "EA" => "ea",
+        "Ubisoft" => "ubisoft",
+        "Amazon" => "amazon",
+        "GeForce NOW" => "gfn",
+        _ => return None,
+    })
+}
+
 /// A store that is just a program: id, name, candidate paths, processes.
 #[cfg(windows)]
 type SimpleStore = (
@@ -487,6 +502,12 @@ mod win_icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stores_of_games() {
+        assert_eq!(of_platform("Epic"), Some("epic"));
+        assert_eq!(of_platform("App"), None);
+    }
 
     #[test]
     fn package_logo_choice() {
