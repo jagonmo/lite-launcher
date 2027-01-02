@@ -23,6 +23,17 @@ const STARTING: Duration = Duration::from_secs(15);
 /// A game takes a moment to minimize itself after the launcher comes up.
 const TIDY_AFTER: Duration = Duration::from_secs(1);
 
+/// Whether `program` is the file we are running from.
+fn is_litegame(program: &str) -> bool {
+    let name = |p: &str| {
+        p.rsplit(['\\', '/'])
+            .next()
+            .unwrap_or_default()
+            .to_lowercase()
+    };
+    std::env::current_exe().is_ok_and(|e| name(&e.to_string_lossy()) == name(program))
+}
+
 pub(super) struct Running {
     /// The game's id in the library.
     pub(super) id: String,
@@ -52,7 +63,8 @@ impl App {
         let Some(r) = self.running.as_mut() else {
             return;
         };
-        if window == 0 || screen::is_ours(window) {
+        // The panel is another process of ours, and may have the focus over the game.
+        if window == 0 || screen::is_ours(window) || is_litegame(&screen::program_of(window)) {
             return;
         }
         r.window = window;
