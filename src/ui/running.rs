@@ -56,6 +56,7 @@ impl App {
             return;
         }
         r.window = window;
+        crate::borderless::learn(&r.id, &screen::program_of(window));
     }
 
     /// Whether the launcher is offering to resume a game that is not on screen, even if

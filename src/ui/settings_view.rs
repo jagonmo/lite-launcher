@@ -36,6 +36,7 @@ pub(super) enum Item {
     CloseSteam,
     ConsoleStart,
     AutoClean,
+    Borderless,
     WallPick,
     WallSync,
     WallFolder,
@@ -61,6 +62,7 @@ pub(super) fn items(sec: usize) -> Vec<Item> {
                 v.push(Item::CloseSteam);
                 v.push(Item::ConsoleStart);
                 v.push(Item::AutoClean);
+                v.push(Item::Borderless);
             }
             v
         }
@@ -157,6 +159,7 @@ impl App {
             Item::CloseSteam => self.settings.close_steam = dir > 0,
             Item::ConsoleStart => self.settings.console_on_start = dir > 0,
             Item::AutoClean => self.settings.auto_clean = dir > 0,
+            Item::Borderless => self.settings.borderless = dir > 0,
             Item::WallPick => {
                 self.cycle_wallpaper(dir);
                 return true;
@@ -215,6 +218,7 @@ impl App {
             Item::CloseSteam => self.settings.close_steam = !self.settings.close_steam,
             Item::ConsoleStart => self.settings.console_on_start = !self.settings.console_on_start,
             Item::AutoClean => self.settings.auto_clean = !self.settings.auto_clean,
+            Item::Borderless => self.settings.borderless = !self.settings.borderless,
             Item::WallPick => return self.cycle_wallpaper(1),
             Item::WallSync => {
                 self.set_sync(!self.settings.accent_sync);
@@ -449,7 +453,8 @@ impl App {
                 | Item::Stores
                 | Item::CloseSteam
                 | Item::ConsoleStart
-                | Item::AutoClean => {
+                | Item::AutoClean
+                | Item::Borderless => {
                     let (label, on) = match it {
                         Item::BootAnim => (s.boot_anim, self.settings.boot_animation),
                         Item::BootSound => (s.boot_sound, self.settings.boot_sound),
@@ -458,6 +463,7 @@ impl App {
                         Item::CloseSteam => (s.close_steam, self.settings.close_steam),
                         Item::ConsoleStart => (s.console_on_start, self.settings.console_on_start),
                         Item::AutoClean => (s.auto_clean, self.settings.auto_clean),
+                        Item::Borderless => (s.borderless, self.settings.borderless),
                         _ => (s.stores, self.settings.show_stores),
                     };
                     let (_, th) = self.text_size(label, 28.0 * sc, false);

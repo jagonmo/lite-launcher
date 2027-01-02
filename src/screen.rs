@@ -58,6 +58,9 @@ mod os {
     pub fn front_name() -> String {
         String::new()
     }
+    pub fn program_of(_: usize) -> String {
+        String::new()
+    }
     pub fn hide_minimized() {}
     pub fn tuck_away() -> Vec<String> {
         Vec::new()
@@ -154,6 +157,14 @@ mod os {
         unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
         let path = program(process);
         path.rsplit('\\').next().unwrap_or_default().to_string()
+    }
+
+    /// The program file behind a window; empty if it cannot be read.
+    pub fn program_of(window: usize) -> String {
+        let mut process = 0;
+        // SAFETY: a null or stale window leaves `process` at zero.
+        unsafe { GetWindowThreadProcessId(window as *mut c_void, &mut process) };
+        program(process)
     }
 
     /// Without the desktop there is no taskbar, and Windows leaves a minimized game as a
@@ -313,7 +324,7 @@ mod os {
 
 pub use os::{
     alive, close, front_game, front_name, hide_minimized, is_ours, kill, minimize, minimized,
-    nothing_in_front, switch_to, tuck_away,
+    nothing_in_front, program_of, switch_to, tuck_away,
 };
 
 #[cfg(test)]
