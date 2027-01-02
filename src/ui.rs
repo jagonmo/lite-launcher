@@ -323,6 +323,8 @@ const HERO_FAVORITES: usize = 5;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MenuItem {
     Play,
+    /// Close the game left running behind the launcher.
+    Close,
     Favorite,
     Arrange,
     /// Remove a game or app added by hand (games.json).

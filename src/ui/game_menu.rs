@@ -1,4 +1,4 @@
-//! Favorites: the per-game menu (X button: Play, add/remove favorite, arrange favorites) and
+//! Favorites: the per-game menu (X button: Play, close it if running, add/remove favorite, arrange favorites) and
 //! arrange mode, where the focused favorite is moved with the arrows.
 
 use super::*;
@@ -147,13 +147,12 @@ impl App {
 
     fn menu_items(&self) -> Vec<MenuItem> {
         let mut v = vec![MenuItem::Play, MenuItem::Favorite, MenuItem::Arrange];
+        let game = self.menu.as_ref().and_then(|m| self.games.get(m.game));
+        if game.is_some_and(|g| self.left_running(&g.id)) {
+            v.insert(1, MenuItem::Close);
+        }
         // Games and apps added by hand can be removed from games.json here.
-        let manual = self
-            .menu
-            .as_ref()
-            .and_then(|m| self.games.get(m.game))
-            .is_some_and(|g| library::custom::entry_path(g).is_some());
-        if manual {
+        if game.is_some_and(|g| library::custom::entry_path(g).is_some()) {
             v.push(MenuItem::Remove);
         }
         v
@@ -197,6 +196,7 @@ impl App {
         self.dirty = true;
         match it {
             MenuItem::Play => self.launch_focused(),
+            MenuItem::Close => self.close_game(),
             MenuItem::Favorite => self.toggle_favorite(m.game),
             MenuItem::Arrange => self.start_arrange(),
             MenuItem::Remove => self.remove_manual(m.game),
@@ -359,7 +359,10 @@ impl App {
         for (i, it) in self.menu_items().into_iter().enumerate() {
             let enabled = self.menu_enabled(it);
             let label = match it {
+                MenuItem::Play if self.left_running(&g.id) => s.resume,
                 MenuItem::Play => s.play,
+                MenuItem::Close if self.closing_game() => s.force_close,
+                MenuItem::Close => s.close_game,
                 MenuItem::Favorite if fav => s.remove_fav,
                 MenuItem::Favorite => s.add_fav,
                 MenuItem::Arrange => s.arrange,

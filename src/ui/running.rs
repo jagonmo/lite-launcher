@@ -29,6 +29,8 @@ pub(super) struct Running {
     /// Its window; zero until the launcher is called from it.
     window: usize,
     since: Instant,
+    /// It was asked to close; asking again ends its process.
+    closing: bool,
     /// When the game was first seen gone.
     gone_since: Option<Instant>,
 }
@@ -40,6 +42,7 @@ impl App {
             id: self.games[game].id.clone(),
             window: 0,
             since: Instant::now(),
+            closing: false,
             gone_since: None,
         });
     }
@@ -210,6 +213,32 @@ impl App {
         }
         screen::switch_to(window);
         self.dirty = true;
+    }
+
+    /// Whether the running game has already been asked to close.
+    pub(super) fn closing_game(&self) -> bool {
+        self.running.as_ref().is_some_and(|r| r.closing)
+    }
+
+    /// Asks the running game to close, as Alt+F4 would; the second time, ends its process.
+    /// `poll_running` notices that it is gone.
+    pub(super) fn close_game(&mut self) {
+        let Some(r) = self.running.as_mut() else {
+            return;
+        };
+        let force = std::mem::replace(&mut r.closing, true);
+        let done = if force {
+            screen::kill(r.window)
+        } else {
+            screen::close(r.window)
+        };
+        crate::buttons::note(&format!("close game: force {force}, sent {done}"));
+        let message = if done {
+            self.s.closing_game
+        } else {
+            self.s.close_failed
+        };
+        self.set_status(message.to_string());
     }
 
     /// Forgets a game that has closed.
