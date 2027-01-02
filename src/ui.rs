@@ -499,6 +499,8 @@ pub struct App {
     tidy_at: Option<Instant>,
     /// The startup animation reached its end.
     boot_done: bool,
+    /// The boot animation has started for real.
+    boot_released: bool,
     /// Started again after a game: no boot animation.
     quick_start: bool,
     /// Leave the main loop: a fresh copy has taken over.
@@ -666,6 +668,7 @@ impl App {
             display_changed: None,
             tidy_at: None,
             boot_done: false,
+            boot_released: false,
             quick_start: false,
             quit: false,
             audio,
@@ -1670,6 +1673,24 @@ impl App {
     /// memory back to the system, so the game gets it. Everything is rebuilt on return.
     /// The startup animation is still playing. It finishes even without focus: at sign-in
     /// Windows may take the focus away for a moment, which would freeze it halfway.
+    /// Keeps the boot animation at its start until it can be seen.
+    pub fn hold_boot(&mut self, since_start: Duration) {
+        if self.boot_done || self.boot_released {
+            return;
+        }
+        if self.settings.boot_animation
+            && !self.quick_start
+            && crate::platform::boot_hidden(since_start)
+        {
+            self.boot_start = Instant::now();
+        } else {
+            self.boot_released = true;
+            if cfg!(windows) {
+                crate::buttons::note(&format!("boot: shown after {} ms", since_start.as_millis()));
+            }
+        }
+    }
+
     pub fn booting(&self) -> bool {
         !self.boot_done
     }
