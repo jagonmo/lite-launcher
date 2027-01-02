@@ -621,6 +621,13 @@ fn main() {
         sdl2::hint::set("SDL_FORCE_RAISEWINDOW", "0");
     }
 
+    // Before there is a window to flash or a sound to play.
+    let home = !panel_only && level.is_none() && !has("--windowed") && !has("--size");
+    if home && !has(ui::AFTER_GAME_FLAG) && platform::explorer_just_started() {
+        buttons::note("desktop: second start ignored");
+        return;
+    }
+
     let sdl = sdl2::init().unwrap_or_else(|e| fail(&e));
     let video = sdl.video().unwrap_or_else(|e| fail(&e));
     let gcs = sdl.game_controller().unwrap_or_else(|e| fail(&e));
@@ -721,10 +728,6 @@ fn main() {
         app.set_stores(Vec::new(), Some(wake));
         app.start_overlay(sc);
         run(&mut app, &mut pump, &gcs, &sdl.mouse());
-        return;
-    }
-    if !windowed && !has(ui::AFTER_GAME_FLAG) && platform::explorer_just_started() {
-        buttons::note("desktop: second start ignored");
         return;
     }
     app.set_stores(stores::detect(), Some(wake));

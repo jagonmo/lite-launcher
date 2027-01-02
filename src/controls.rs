@@ -823,7 +823,10 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Coll
                 }
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 crate::buttons::note(&format!("desktop: shell running: {shell}"));
+                // Each step may make Windows start the home app again, some seconds later.
+                crate::platform::mark_explorer_start();
                 leave_xbox_mode();
+                crate::platform::mark_explorer_start();
             }
         }
 
