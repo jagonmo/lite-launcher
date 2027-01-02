@@ -77,9 +77,6 @@ mod os {
         GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows_sys::Win32::UI::Shell::{
-        SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN,
-    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         ArrangeIconicWindows, FindWindowExW, GetClassNameW, GetDesktopWindow, GetForegroundWindow,
         GetShellWindow, GetSystemMetrics, GetWindowPlacement, GetWindowRect,
