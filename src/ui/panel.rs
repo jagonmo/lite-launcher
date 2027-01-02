@@ -54,6 +54,13 @@ fn tab_count(dev_mode: bool) -> usize {
     }
 }
 
+/// The commit this was built from, to know from a photo which version is running.
+fn build() -> &'static str {
+    option_env!("GITHUB_SHA")
+        .and_then(|s| s.get(..7))
+        .unwrap_or("dev")
+}
+
 /// What the power row can do, chosen with left and right.
 const POWER: [Cmd; 3] = [Cmd::Sleep, Cmd::Restart, Cmd::Shutdown];
 
@@ -890,10 +897,11 @@ impl App {
             lines.insert(
                 0,
                 format!(
-                    "{}: {devices} · {}: {}",
+                    "{}: {devices} · {}: {} · {}",
                     s.asus_buttons,
                     s.last_code,
-                    last.map_or("—".into(), |c| c.to_string())
+                    last.map_or("—".into(), |c| c.to_string()),
+                    build(),
                 ),
             );
         }
