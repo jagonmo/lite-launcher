@@ -426,6 +426,18 @@ impl App {
         );
         y -= self.set_scroll * sc;
 
+        // A bar at the side tells that there is more above or below.
+        let total: f32 = heights.iter().sum();
+        let room = (bottom - top) / sc;
+        if total > room {
+            let (x, w) = (x0 + row_w + 24.0 * sc, (8.0 * sc).max(3.0));
+            let track = bottom - top;
+            let thumb = track * room / total;
+            let at = top + (track - thumb) * (self.set_scroll / (total - room)).min(1.0);
+            fill(&mut self.canvas, x, top, w, track, ROW_BG, 0.9 * p);
+            fill(&mut self.canvas, x, at, w, thumb, acc, p);
+        }
+
         for (i, it) in list.into_iter().enumerate() {
             let h = item_h(it) * sc;
             let rh = h - 14.0 * sc;
