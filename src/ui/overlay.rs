@@ -56,6 +56,8 @@ enum Event {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Ask {
     Show,
+    /// Show without taking the focus, for games that minimize without it.
+    ShowAside,
     /// Hide, and give the focus back to the game.
     Hide,
     /// Hide; the launcher is taking the screen.
@@ -66,6 +68,7 @@ enum Ask {
 fn command(line: &str) -> Option<Ask> {
     match line.trim() {
         "show" => Some(Ask::Show),
+        "aside" => Some(Ask::ShowAside),
         "hide" => Some(Ask::Hide),
         "drop" => Some(Ask::Drop),
         _ => None,
@@ -192,7 +195,7 @@ impl App {
         let Some(o) = self.overlay.as_mut() else {
             return;
         };
-        if ask != Ask::Show {
+        if matches!(ask, Ask::Hide | Ask::Drop) {
             // While our window is still there: only the one in front may hand the focus on.
             if let Some(window) = o.back.take().filter(|_| ask == Ask::Hide) {
                 os::give_back(window);
@@ -222,7 +225,7 @@ impl App {
         self.render();
         self.canvas.window_mut().show();
         self.float_overlay();
-        let back = os::take_focus();
+        let back = (ask == Ask::Show).then(os::take_focus).flatten();
         buttons::note(&format!("panel: took the focus: {}", back.is_some()));
         if let Some(o) = self.overlay.as_mut() {
             o.back = back.or(o.back);
@@ -306,12 +309,17 @@ impl App {
     fn open_child(&mut self) {
         buttons::note(&format!("front: {}", crate::screen::front_name()));
         self.remember_game(os::foreground());
+        let ask = if self.panel_may_take_focus() {
+            "show"
+        } else {
+            "aside"
+        };
         self.start_panel_process();
-        if !self.tell_panel("show") {
+        if !self.tell_panel(ask) {
             // It died without our noticing: a new one.
             self.child = None;
             self.start_panel_process();
-            if !self.tell_panel("show") {
+            if !self.tell_panel(ask) {
                 return;
             }
         }
@@ -653,6 +661,7 @@ mod tests {
     #[test]
     fn panel_commands() {
         assert_eq!(command("show\r"), Some(Ask::Show));
+        assert_eq!(command("aside"), Some(Ask::ShowAside));
         assert_eq!(command("hide"), Some(Ask::Hide));
         assert_eq!(command("drop"), Some(Ask::Drop));
         assert_eq!(command("closed"), None);

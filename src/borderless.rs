@@ -336,21 +336,42 @@ pub fn learn(id: &str, exe: &str) {
     }
 }
 
-fn alt_enter_file() -> PathBuf {
-    crate::platform::config_dir_in_use().join("alt-enter.json")
+/// What a game puts up with when the quick panel opens over it, learned by seeing it minimize.
+pub mod care {
+    /// The panel takes the focus, so that the game stops reading the controller.
+    pub const NONE: u64 = 0;
+    /// It minimizes without the focus: the panel leaves it alone.
+    pub const KEEP_FOCUS: u64 = 1;
+    /// Also out of exclusive full screen, with Alt+Enter.
+    pub const ALT_ENTER: u64 = 2;
+    /// Nothing helped.
+    pub const HOPELESS: u64 = 3;
+
+    /// What to try after it minimized; `exclusive` if it was seen in exclusive full screen,
+    /// where the focus is never taken and so cannot be the reason.
+    pub fn next(now: u64, exclusive: bool) -> u64 {
+        match now {
+            NONE if !exclusive => KEEP_FOCUS,
+            NONE | KEEP_FOCUS => ALT_ENTER,
+            _ => HOPELESS,
+        }
+    }
 }
 
-/// Whether a game leaves exclusive full screen with Alt+Enter: `None` if it was not tried.
-pub fn alt_enter(id: &str) -> Option<bool> {
-    let all = parse(&std::fs::read_to_string(alt_enter_file()).unwrap_or_default());
-    all.get(id).and_then(Value::as_bool)
+fn care_file() -> PathBuf {
+    crate::platform::config_dir_in_use().join("game-windows.json")
 }
 
-/// Remembers whether Alt+Enter is worth trying in a game.
-pub fn set_alt_enter(id: &str, useful: bool) {
-    let file = alt_enter_file();
+/// The `care` a game needs.
+pub fn care_of(id: &str) -> u64 {
+    let all = parse(&std::fs::read_to_string(care_file()).unwrap_or_default());
+    all.get(id).and_then(Value::as_u64).unwrap_or(care::NONE)
+}
+
+pub fn set_care(id: &str, care: u64) {
+    let file = care_file();
     let mut all = parse(&std::fs::read_to_string(&file).unwrap_or_default());
-    all.insert(id.to_string(), Value::from(useful));
+    all.insert(id.to_string(), Value::from(care));
     if let Err(e) = std::fs::write(&file, Value::Object(all).to_string()) {
         crate::buttons::note(&format!("borderless: not saved: {e}"));
     }
@@ -436,6 +457,15 @@ mod tests {
                    [Other]\r\niSize W=5\r\n";
         assert_eq!(bethesda_ini(ini, (1920, 1080)).as_deref(), Some(new));
         assert_eq!(bethesda_ini(new, (1920, 1080)), None);
+    }
+
+    #[test]
+    fn care_grows_until_nothing_is_left() {
+        assert_eq!(care::next(care::NONE, false), care::KEEP_FOCUS);
+        assert_eq!(care::next(care::NONE, true), care::ALT_ENTER);
+        assert_eq!(care::next(care::KEEP_FOCUS, false), care::ALT_ENTER);
+        assert_eq!(care::next(care::ALT_ENTER, true), care::HOPELESS);
+        assert_eq!(care::next(care::HOPELESS, true), care::HOPELESS);
     }
 
     #[test]

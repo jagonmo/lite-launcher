@@ -8,7 +8,6 @@ pub enum Lang {
 
 pub struct Strings {
     pub lang: Lang,
-    pub home: &'static str,
     pub continue_playing: &'static str,
     pub featured: &'static str,
     pub empty: &'static str,
@@ -144,7 +143,6 @@ pub struct Strings {
 
 const EN: Strings = Strings {
     lang: Lang::En,
-    home: "Home",
     continue_playing: "CONTINUE PLAYING",
     featured: "FEATURED",
     empty: "No games found. Install some on Steam or Epic, or drag an .exe here.",
@@ -280,7 +278,6 @@ const EN: Strings = Strings {
 
 const ES: Strings = Strings {
     lang: Lang::Es,
-    home: "Inicio",
     continue_playing: "CONTINUAR JUGANDO",
     featured: "DESTACADO",
     empty: "No se encontraron juegos. Instala alguno en Steam o Epic, o arrastra un .exe aquí.",
