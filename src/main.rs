@@ -7,6 +7,7 @@ mod adlx;
 mod art;
 mod artfetch;
 mod asus;
+mod borderless;
 mod bt;
 mod buttons;
 #[cfg_attr(not(windows), allow(dead_code))]

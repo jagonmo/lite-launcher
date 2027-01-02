@@ -99,6 +99,11 @@ impl App {
         };
         if game_is_up(crate::screen::front_game(), &mut sp.full, &mut sp.other) {
             crate::buttons::note(&format!("game seen: {}", crate::screen::front_name()));
+            let game = sp.game;
+            if let Some(g) = self.games.get(game) {
+                let front = super::overlay::os::foreground();
+                crate::borderless::learn(&g.id, &crate::screen::program_of(front));
+            }
             self.close_splash();
         } else if sp.since.elapsed() >= TIMEOUT {
             crate::buttons::note("game not seen after 2 minutes");

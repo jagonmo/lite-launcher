@@ -1616,6 +1616,9 @@ impl App {
         if cfg!(windows) && g.platform == "Steam" && !crate::platform::steam_active() {
             self.steam_launched = true;
         }
+        if self.settings.borderless {
+            crate::borderless::apply(&g.id);
+        }
         if library::launch(&g) {
             match self.games.iter().position(|x| x.id == g.id) {
                 Some(i) => self.game_started(i),
