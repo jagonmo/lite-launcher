@@ -319,6 +319,24 @@ const RELEASE_DELAY: Duration = Duration::from_secs(8);
 /// Favorites shown in the top area: one large plus a 2×2 grid.
 const HERO_FAVORITES: usize = 5;
 
+/// `png` without its empty borders, at a size that scales down cleanly to the top bar.
+fn small_mark(bytes: &[u8]) -> RgbaImage {
+    const HEIGHT: u32 = 96;
+    let full = png(bytes);
+    let seen = |(_, _, p): &(u32, u32, &image::Rgba<u8>)| p.0[3] > 8;
+    let (mut x0, mut y0, mut x1, mut y1) = (full.width(), full.height(), 0, 0);
+    for (x, y, _) in full.enumerate_pixels().filter(seen) {
+        (x0, y0) = (x0.min(x), y0.min(y));
+        (x1, y1) = (x1.max(x + 1), y1.max(y + 1));
+    }
+    if x1 <= x0 || y1 <= y0 {
+        return full;
+    }
+    let cut = image::imageops::crop_imm(&full, x0, y0, x1 - x0, y1 - y0).to_image();
+    let width = (cut.width() * HEIGHT / cut.height()).max(1);
+    image::imageops::resize(&cut, width, HEIGHT, image::imageops::FilterType::Lanczos3)
+}
+
 type Cover = (String, Option<std::path::PathBuf>);
 
 /// The per-game menu (X button): Play, add/remove favorite, arrange favorites.
@@ -392,6 +410,8 @@ pub enum Hit {
 pub struct Icons {
     logo: Tex,
     glow: Tex,
+    /// The logo cut to its shape and made small, for the top bar.
+    mark: Tex,
     ring: Tex,
     wifi: [Tex; 4],
     wifi_off: Tex,
@@ -588,6 +608,7 @@ impl App {
         let icons = Icons {
             logo: up(include_bytes!("../assets/logo.png")),
             glow: up(include_bytes!("../assets/logo_glow.png")),
+            mark: upload(&tc, &small_mark(include_bytes!("../assets/logo.png"))).expect("textura"),
             ring: up(include_bytes!("../assets/ring.png")),
             wifi: [
                 up(include_bytes!("../assets/wifi0.png")),
@@ -2852,9 +2873,11 @@ impl App {
         let sc = l.sc;
         let p = intro(ui_t, T_UI, 0.45);
         let dy = -18.0 * sc * (1.0 - p);
-        let s = self.s;
-        self.draw_text(s.home, 40.0 * sc, true, None, l.m, 40.0 * sc + dy, WHITE, p);
-        let (title_w, _) = self.text_size(s.home, 40.0 * sc, true);
+        let mark = &mut self.icons.mark;
+        let (mark_h, ratio) = (48.0 * sc, mark.w as f32 / mark.h as f32);
+        let title_w = mark_h * ratio;
+        let top = 64.0 * sc + dy - mark_h / 2.0;
+        blit(&mut self.canvas, mark, l.m, top, title_w, mark_h, p, WHITE);
         self.draw_stores(l.m + title_w + 44.0 * sc, 64.0 * sc + dy, sc, p);
 
         // Right to left: battery %, battery, Wi-Fi, Bluetooth, clock.
