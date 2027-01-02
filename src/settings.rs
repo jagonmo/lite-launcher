@@ -61,6 +61,8 @@ pub struct Settings {
     pub auto_clean: bool,
     /// Windows: Unreal and Unity games are set to borderless before they start.
     pub borderless: bool,
+    /// Windows: the game is paused while the quick panel is open over it.
+    pub pause_game: bool,
     /// Windows: screen size and refresh rate while a game runs; `None` changes nothing.
     pub game_resolution: Option<(u32, u32)>,
     pub game_refresh: Option<u32>,
@@ -87,6 +89,7 @@ impl Default for Settings {
             console_on_start: true,
             auto_clean: true,
             borderless: true,
+            pause_game: false,
             game_resolution: None,
             game_refresh: None,
             performance: None,
@@ -111,6 +114,7 @@ fn to_json(s: &Settings) -> Value {
         "console_mode": s.console_on_start,
         "auto_clean": s.auto_clean,
         "borderless": s.borderless,
+        "pause_game": s.pause_game,
         "game_resolution": s.game_resolution.map(|(w, h)| format!("{w}x{h}")),
         "game_refresh": s.game_refresh,
         "performance": s.performance.map(crate::asus::Mode::name),
@@ -150,6 +154,7 @@ pub fn parse(text: &str) -> Settings {
         console_on_start: b("console_mode", d.console_on_start),
         auto_clean: b("auto_clean", d.auto_clean),
         borderless: b("borderless", d.borderless),
+        pause_game: b("pause_game", d.pause_game),
         game_resolution: v
             .get("game_resolution")
             .and_then(Value::as_str)

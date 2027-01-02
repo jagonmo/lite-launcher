@@ -414,7 +414,7 @@ pub fn apply(id: &str, size: (u32, u32)) {
     for result in results {
         match result {
             Ok(true) => crate::buttons::note("borderless: set"),
-            Ok(false) => {}
+            Ok(false) => crate::buttons::note("borderless: already set"),
             Err(e) => crate::buttons::note(&format!("borderless: {e}")),
         }
     }

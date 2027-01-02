@@ -33,8 +33,20 @@ pub(super) struct Overlay {
     shown: bool,
     /// The window the focus was taken from.
     back: Option<usize>,
+    /// The game paused by us. Shared with the thread that ends this process.
+    paused: Paused,
     /// What the launcher asks for.
     commands: Receiver<Ask>,
+}
+
+type Paused = std::sync::Arc<std::sync::Mutex<Option<u32>>>;
+
+/// Lets the game go on, if it was paused.
+fn let_go(paused: &Paused) {
+    let game = paused.lock().ok().and_then(|mut p| p.take());
+    if let Some(game) = game {
+        crate::screen::unpause(game);
+    }
 }
 
 /// The launcher's hold on the panel process.
@@ -42,6 +54,8 @@ pub(super) struct Child {
     /// Closing this tells the panel to end.
     stdin: Option<ChildStdin>,
     shown: bool,
+    /// The game the panel was told to pause.
+    paused: Option<u32>,
     events: Receiver<Event>,
 }
 
@@ -58,6 +72,8 @@ enum Ask {
     Show,
     /// Show without taking the focus, for games that minimize without it.
     ShowAside,
+    /// Show with this process, the game, paused; it has nothing to read the controller with.
+    ShowPaused(u32),
     /// Hide, and give the focus back to the game.
     Hide,
     /// Hide; the launcher is taking the screen.
@@ -71,7 +87,10 @@ fn command(line: &str) -> Option<Ask> {
         "aside" => Some(Ask::ShowAside),
         "hide" => Some(Ask::Hide),
         "drop" => Some(Ask::Drop),
-        _ => None,
+        other => {
+            let process = other.strip_prefix("pause ")?;
+            process.parse().ok().map(Ask::ShowPaused)
+        }
     }
 }
 
@@ -93,7 +112,10 @@ pub fn window_rect(sw: u32, sh: u32) -> (i32, i32, u32, u32, f32) {
 
 /// In the panel process: hands over what the launcher asks, and ends the process when the
 /// launcher closes our input. It ends even if the main thread is stuck.
-fn listen_to_launcher(wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>) -> Receiver<Ask> {
+fn listen_to_launcher(
+    wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    paused: Paused,
+) -> Receiver<Ask> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
@@ -105,6 +127,7 @@ fn listen_to_launcher(wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>) -> R
                 }
             }
         }
+        let_go(&paused);
         std::process::exit(0);
     });
     rx
@@ -201,9 +224,28 @@ impl App {
                 os::give_back(window);
             }
             o.shown = false;
+            let paused = o.paused.clone();
             self.canvas.window_mut().hide();
             self.close_panel();
+            if ask == Ask::Hide {
+                // The button that closed the panel is not for the game.
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(200));
+                    let_go(&paused);
+                });
+            } else {
+                let_go(&paused);
+            }
             return;
+        }
+        // A game still waiting to go on from the last time.
+        let_go(&o.paused);
+        if let Ask::ShowPaused(game) = ask {
+            let done = crate::screen::pause(game);
+            buttons::note(&format!("panel: game paused: {done}"));
+            if let Some(mut p) = o.paused.lock().ok().filter(|_| done) {
+                *p = Some(game);
+            }
         }
         o.shown = true;
         o.used = Instant::now();
@@ -289,6 +331,7 @@ impl App {
         self.child = Some(Child {
             stdin,
             shown: false,
+            paused: None,
             events,
         });
     }
@@ -309,22 +352,25 @@ impl App {
     fn open_child(&mut self) {
         buttons::note(&format!("front: {}", crate::screen::front_name()));
         self.remember_game(os::foreground());
-        let ask = if self.panel_may_take_focus() {
-            "show"
-        } else {
-            "aside"
+        let may_focus = self.panel_may_take_focus();
+        let pause = self.game_to_pause();
+        let ask = match pause {
+            Some(game) => format!("pause {game}"),
+            None if may_focus => "show".to_string(),
+            None => "aside".to_string(),
         };
         self.start_panel_process();
-        if !self.tell_panel(ask) {
+        if !self.tell_panel(&ask) {
             // It died without our noticing: a new one.
             self.child = None;
             self.start_panel_process();
-            if !self.tell_panel(ask) {
+            if !self.tell_panel(&ask) {
                 return;
             }
         }
         if let Some(c) = self.child.as_mut() {
             c.shown = true;
+            c.paused = pause;
         }
         buttons::note("panel: shown");
     }
@@ -335,7 +381,7 @@ impl App {
         }
         self.tell_panel(if how == Ask::Drop { "drop" } else { "hide" });
         if let Some(c) = self.child.as_mut() {
-            c.shown = false;
+            (c.shown, c.paused) = (false, None);
         }
         buttons::note("panel: closed by button");
         self.reload_settings();
@@ -363,12 +409,16 @@ impl App {
             match event {
                 Event::Closed => {
                     if let Some(c) = self.child.as_mut() {
-                        c.shown = false;
+                        (c.shown, c.paused) = (false, None);
                     }
                     buttons::note("panel: closed itself");
                 }
                 Event::Ended(end) => {
                     buttons::note(&format!("panel: ended, {end}"));
+                    // It may have died with the game paused.
+                    if let Some(game) = self.child.as_ref().and_then(|c| c.paused) {
+                        crate::screen::unpause(game);
+                    }
                     self.child = None;
                 }
             }
@@ -384,13 +434,15 @@ impl App {
 
     /// Turns this process into the panel: nothing else is drawn, and it ends when closed.
     pub fn start_overlay(&mut self, sc: f32) {
-        let commands = listen_to_launcher(self.wake.clone());
+        let paused = Paused::default();
+        let commands = listen_to_launcher(self.wake.clone(), paused.clone());
         self.overlay = Some(Overlay {
             sc,
             used: Instant::now(),
             raised: Instant::now(),
             shown: false,
             back: None,
+            paused,
             commands,
         });
         // No boot animation here, and not by changing the setting: the panel saves them all.
@@ -662,6 +714,8 @@ mod tests {
     fn panel_commands() {
         assert_eq!(command("show\r"), Some(Ask::Show));
         assert_eq!(command("aside"), Some(Ask::ShowAside));
+        assert_eq!(command("pause 42\r"), Some(Ask::ShowPaused(42)));
+        assert_eq!(command("pause x"), None);
         assert_eq!(command("hide"), Some(Ask::Hide));
         assert_eq!(command("drop"), Some(Ask::Drop));
         assert_eq!(command("closed"), None);
