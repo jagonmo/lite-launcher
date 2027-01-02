@@ -89,7 +89,7 @@ impl Default for Settings {
             console_on_start: true,
             auto_clean: true,
             borderless: true,
-            pause_game: false,
+            pause_game: true,
             game_resolution: None,
             game_refresh: None,
             performance: None,
