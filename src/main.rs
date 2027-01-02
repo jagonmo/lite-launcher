@@ -623,7 +623,8 @@ fn main() {
 
     // Before there is a window to flash or a sound to play.
     let home = !panel_only && level.is_none() && !has("--windowed") && !has("--size");
-    if home && !has(ui::AFTER_GAME_FLAG) && platform::explorer_just_started() {
+    let asked = has(ui::AFTER_GAME_FLAG) || has(platform::FROM_DESKTOP_FLAG);
+    if home && !asked && platform::explorer_just_started() {
         buttons::note("desktop: second start ignored");
         return;
     }
@@ -740,7 +741,7 @@ fn main() {
         app.rescan(); // the scan runs while the boot animation plays
     }
     if !windowed && !has("--demo") && !has("--screenshot") {
-        app.apply_on_start();
+        app.apply_on_start(has(platform::FROM_DESKTOP_FLAG));
     }
     if has(ui::AFTER_GAME_FLAG) {
         app.after_game(has(ui::CLOSE_STEAM_FLAG), has(ui::CLOSE_DESKTOP_FLAG));

@@ -325,6 +325,32 @@ pub fn boot_hidden(_: std::time::Duration) -> bool {
     false
 }
 
+/// The flag of the desktop's shortcut: back to console mode.
+pub const FROM_DESKTOP_FLAG: &str = "--from-desktop";
+
+/// Puts a "LiteGame" shortcut on the desktop, or updates the one there. Does not wait for it.
+#[cfg(windows)]
+pub fn add_desktop_shortcut() {
+    use std::os::windows::process::CommandExt;
+    // The paths go in the environment, so nothing in them can be taken for code.
+    const SCRIPT: &str = "$s = New-Object -ComObject WScript.Shell; \
+        $l = $s.CreateShortcut((Join-Path $s.SpecialFolders('Desktop') 'LiteGame.lnk')); \
+        $l.TargetPath = $env:LITEGAME_EXE; $l.Arguments = $env:LITEGAME_ARGS; \
+        $l.WorkingDirectory = Split-Path $env:LITEGAME_EXE; $l.Save()";
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let made = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .env("LITEGAME_EXE", exe)
+        .env("LITEGAME_ARGS", FROM_DESKTOP_FLAG)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn();
+    if let Err(e) = made {
+        crate::buttons::note(&format!("desktop: no shortcut: {e}"));
+    }
+}
+
 /// Starting Explorer inside Xbox mode makes Windows start its home app, LiteGame, once more.
 /// That copy would close the desktop that was just asked for, so the one asking leaves a mark.
 /// The time goes inside the file: emptying an already empty one need not change its date.
