@@ -193,11 +193,18 @@ impl App {
                 white,
             );
         }
-        // The hole in the middle, with its rim.
-        for (size, color) in [(130.0, (201, 210, 230)), (104.0, (18, 20, 28))] {
+        // The hole in the middle, with its rim. A disc from a store has its icon there.
+        for (size, color) in [(164.0, (201, 210, 230)), (144.0, (18, 20, 28))] {
             let h = (size * sc).round();
             let hole = self.round(h);
             self.draw_shape(&hole, cx - h / 2.0, cy - h / 2.0, h, h, 1.0, color);
+        }
+        let id = crate::stores::of_platform(&self.games[game].platform);
+        let store = self.stores.iter().position(|s| Some(s.id) == id);
+        if let Some(Some(icon)) = store.and_then(|i| self.store_tex.get_mut(i)) {
+            let size = (92.0 * sc).round();
+            let white = (255, 255, 255);
+            blit_rot(&mut self.canvas, icon, cx, cy, size, size, turn, 1.0, white);
         }
         self.canvas.set_clip_rect(None);
 
