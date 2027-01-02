@@ -173,7 +173,9 @@ When the library is scanned, games missing their cover or background get their
 art from the Steam store (Steam games by their id; the rest only if a game there has **exactly the
 same name**) and saves its
 art in the `art` folder next to `games.json`. Only the game's name is sent. It needs `curl`
-(included in Windows 10/11 and SteamOS). Games that are not on Steam keep the drawn fallback,
+(included in Windows 10/11 and SteamOS). For Epic games, whose name may only be known from
+their install folder, a cut or padded name is accepted if it fits a single game, and the images
+the Epic launcher has in its own catalog are used when Steam has none. Games that are not on Steam keep the drawn fallback,
 and entries with platform `App` are never searched. Delete a game's folder in `art` to search
 for it again.
 
