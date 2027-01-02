@@ -327,23 +327,41 @@ pub fn boot_hidden(_: std::time::Duration) -> bool {
 
 /// Starting Explorer inside Xbox mode makes Windows start its home app, LiteGame, once more.
 /// That copy would close the desktop that was just asked for, so the one asking leaves a mark.
+/// The time goes inside the file: emptying an already empty one need not change its date.
 #[cfg(windows)]
 pub fn mark_explorer_start() {
-    let _ = std::fs::write(explorer_mark(), "");
+    if let Err(e) = std::fs::write(explorer_mark(), unix_seconds().to_string()) {
+        crate::buttons::note(&format!("desktop: no mark: {e}"));
+    }
 }
 
 /// Whether this copy was started by that, and has nothing to do.
 #[cfg(windows)]
 pub fn explorer_just_started() -> bool {
-    const ECHO: std::time::Duration = std::time::Duration::from_secs(15);
-    std::fs::metadata(explorer_mark())
-        .and_then(|m| m.modified())
-        .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < ECHO))
+    std::fs::read_to_string(explorer_mark()).is_ok_and(|t| is_recent(&t, unix_seconds()))
 }
 
 #[cfg(not(windows))]
 pub fn explorer_just_started() -> bool {
     false
+}
+
+#[cfg(windows)]
+fn unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Whether a mark with the time `text` still counts at `now`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_recent(text: &str, now: u64) -> bool {
+    const ECHO: u64 = 20;
+    text.trim()
+        .parse::<u64>()
+        .ok()
+        .and_then(|t| now.checked_sub(t))
+        .is_some_and(|age| age < ECHO)
 }
 
 #[cfg(windows)]
@@ -477,6 +495,15 @@ mod tests {
                 .find(|(n, _)| *n == k)
                 .map(|(_, v)| v.to_string())
         }
+    }
+
+    #[test]
+    fn explorer_marks_expire() {
+        assert!(is_recent("100", 100));
+        assert!(is_recent("100\n", 119));
+        assert!(!is_recent("100", 120));
+        assert!(!is_recent("100", 99));
+        assert!(!is_recent("", 100));
     }
 
     #[test]
