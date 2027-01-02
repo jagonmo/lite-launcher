@@ -161,6 +161,9 @@ impl App {
     /// mode" on, close the desktop.
     pub fn apply_on_start(&mut self) {
         self.listen_buttons();
+        if cfg!(windows) {
+            self.start_panel_process();
+        }
         if let Some(mode) = self.settings.performance {
             self.send_control(Cmd::Performance(mode));
         }

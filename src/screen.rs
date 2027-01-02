@@ -41,9 +41,6 @@ mod os {
     }
     pub fn switch_to(_: usize) {}
     pub fn minimize(_: usize) {}
-    pub fn exclusive_running() -> bool {
-        false
-    }
     pub fn nothing_in_front() -> bool {
         false
     }
@@ -104,14 +101,6 @@ mod os {
         let window = window as *mut c_void;
         // SAFETY: both only look the handle up.
         !window.is_null() && unsafe { IsWindow(window) != 0 && IsWindowVisible(window) != 0 }
-    }
-
-    /// Whether a Direct3D program has the screen to itself: nothing can float over it.
-    pub fn exclusive_running() -> bool {
-        let mut state = 0;
-        // SAFETY: only writes the state.
-        let result = unsafe { SHQueryUserNotificationState(&mut state) };
-        result == 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN
     }
 
     pub fn minimized(window: usize) -> bool {
@@ -359,8 +348,8 @@ mod os {
 }
 
 pub use os::{
-    alive, capture, exclusive_running, front_game, front_name, hide_minimized, is_ours, minimize,
-    minimized, nothing_in_front, switch_to, tuck_away,
+    alive, capture, front_game, front_name, hide_minimized, is_ours, minimize, minimized,
+    nothing_in_front, switch_to, tuck_away,
 };
 
 #[cfg(test)]

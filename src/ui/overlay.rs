@@ -1,9 +1,12 @@
 //! The quick panel over a game. It is a window of its own, in a process of its own: on top of
-//! everything, never taking the focus and never touching what is behind it. The launcher
-//! starts it and ends it; the panel cannot be left stuck, as closing it is ending it.
+//! everything, never taking the focus and never touching what is behind it. The process
+//! starts with the launcher and stays, its window hidden until it is asked for, so nothing
+//! is created on top of a game. The launcher writes `show` and `hide` to it and it answers
+//! `closed` when it hides by itself; it ends when the launcher does.
 
-use std::io::Read;
+use std::io::{BufRead, Write};
 use std::process::{ChildStdin, Command, Stdio};
+use std::sync::mpsc::Receiver;
 
 use super::*;
 use crate::buttons::{self, Press};
@@ -25,13 +28,33 @@ pub(super) struct Overlay {
     pub(super) sc: f32,
     used: Instant,
     raised: Instant,
+    shown: bool,
+    /// What the launcher asks for: `true` to show, `false` to hide.
+    commands: Receiver<bool>,
 }
 
-/// The launcher's hold on a running panel process.
+/// The launcher's hold on the panel process.
 pub(super) struct Child {
     /// Closing this tells the panel to end.
-    _stdin: Option<ChildStdin>,
-    ended: std::sync::mpsc::Receiver<String>,
+    stdin: Option<ChildStdin>,
+    shown: bool,
+    events: Receiver<Event>,
+}
+
+/// News from the panel process.
+enum Event {
+    /// It hid itself.
+    Closed,
+    Ended(String),
+}
+
+/// A line from the launcher to the panel.
+fn command(line: &str) -> Option<bool> {
+    match line.trim() {
+        "show" => Some(true),
+        "hide" => Some(false),
+        _ => None,
+    }
 }
 
 /// Where the panel goes: a card as wide as the panel at the right of the screen.
@@ -50,14 +73,23 @@ pub fn window_rect(sw: u32, sh: u32) -> (i32, i32, u32, u32, f32) {
     (x, y, w, h, sc)
 }
 
-/// In the panel process: ends it when the launcher closes our input. It works even if the
-/// main thread is stuck.
-fn end_with_the_launcher() {
-    std::thread::spawn(|| {
-        let mut buf = [0u8; 16];
-        while std::io::stdin().read(&mut buf).is_ok_and(|n| n > 0) {}
+/// In the panel process: hands over what the launcher asks, and ends the process when the
+/// launcher closes our input. It ends even if the main thread is stuck.
+fn listen_to_launcher(wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>) -> Receiver<bool> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            if let Some(show) = command(&line) {
+                let _ = tx.send(show);
+                if let Some(wake) = &wake {
+                    wake();
+                }
+            }
+        }
         std::process::exit(0);
     });
+    rx
 }
 
 impl App {
@@ -69,8 +101,15 @@ impl App {
     }
 
     pub(super) fn poll_buttons(&mut self) {
+        while let Some(show) = self
+            .overlay
+            .as_ref()
+            .and_then(|o| o.commands.try_recv().ok())
+        {
+            self.show_panel(show);
+        }
         if let Some(o) = self.overlay.as_mut() {
-            if o.raised.elapsed() >= RAISE {
+            if o.shown && o.raised.elapsed() >= RAISE {
                 o.raised = Instant::now();
                 os::raise();
             }
@@ -90,17 +129,10 @@ impl App {
                 self.pad_presses
             ));
             match press {
-                Press::Menu if self.child.is_some() => self.close_child(),
+                Press::Menu if self.panel_floating() => self.close_child(),
                 // Ask the system which window is in front: a missed focus event must not
                 // open the panel behind the game.
                 Press::Menu if os::in_front().unwrap_or(self.focused) => self.toggle_panel(),
-                Press::Menu if crate::screen::exclusive_running() => {
-                    // Nothing can float over it: the launcher's own panel instead.
-                    self.remember_game(os::foreground());
-                    buttons::note("exclusive full screen: panel on the launcher");
-                    self.come_to_launcher();
-                    self.toggle_panel();
-                }
                 Press::Menu => self.open_child(),
                 // The ROG button goes to the launcher and, from there, back to the game.
                 Press::Home => {
@@ -123,64 +155,168 @@ impl App {
             }
             self.dirty = true;
         }
-        self.reap_child();
+        self.poll_child();
         self.adopt_panel();
         if self
             .overlay
             .as_ref()
-            .is_some_and(|o| o.used.elapsed() >= IDLE)
+            .is_some_and(|o| o.shown && o.used.elapsed() >= IDLE)
         {
             buttons::note("panel: closed, no input");
             self.close_panel();
         }
+        // Closed with B or for lack of input: hide, and tell the launcher.
+        if self.overlay.as_ref().is_some_and(|o| o.shown) && self.panel.is_none() {
+            self.show_panel(false);
+            let _ = writeln!(std::io::stdout(), "closed");
+        }
+    }
+
+    /// In the panel process: shows or hides the window.
+    fn show_panel(&mut self, show: bool) {
+        let Some(o) = self.overlay.as_mut() else {
+            return;
+        };
+        if !show {
+            o.shown = false;
+            self.canvas.window_mut().hide();
+            self.close_panel();
+            return;
+        }
+        o.shown = true;
+        o.used = Instant::now();
+        // The screen or the settings may have changed while hidden.
+        let window = self.canvas.window_mut();
+        if let Ok(screen) = window.subsystem().display_bounds(0) {
+            let (x, y, w, h, sc) = window_rect(screen.width(), screen.height());
+            window.set_position(
+                sdl2::video::WindowPos::Positioned(screen.x() + x),
+                sdl2::video::WindowPos::Positioned(screen.y() + y),
+            );
+            let _ = window.set_size(w, h);
+            o.sc = sc;
+        }
+        self.reload_settings();
+        self.tick_clock();
+        self.focused = true;
+        self.open_panel();
+        self.render();
+        self.canvas.window_mut().show();
+        self.float_overlay();
+        self.dirty = true;
+    }
+
+    /// Whether this is the panel process with nothing on screen.
+    pub fn asleep(&self) -> bool {
+        self.overlay.as_ref().is_some_and(|o| !o.shown)
+    }
+
+    /// Waits to be asked for. Not in SDL's own wait: with a controller connected that one
+    /// wakes every millisecond.
+    pub fn doze(&mut self, at_most: Duration) {
+        if let Some(Ok(show)) = self
+            .overlay
+            .as_ref()
+            .map(|o| o.commands.recv_timeout(at_most))
+        {
+            self.show_panel(show);
+        }
+    }
+
+    /// Starts the panel process, hidden, unless it is already running.
+    pub(super) fn start_panel_process(&mut self) {
+        if self.child.is_some() {
+            return;
+        }
+        let (Ok(exe), Some(wake)) = (std::env::current_exe(), self.wake.clone()) else {
+            return;
+        };
+        let spawned = Command::new(exe)
+            .arg(FLAG)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn();
+        let mut child = match spawned {
+            Ok(c) => c,
+            Err(e) => return buttons::note(&format!("panel: did not start: {e}")),
+        };
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take();
+        let (tx, events) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            if let Some(out) = stdout {
+                for line in std::io::BufReader::new(out).lines() {
+                    let Ok(line) = line else { break };
+                    if line.trim() == "closed" {
+                        let _ = tx.send(Event::Closed);
+                        wake();
+                    }
+                }
+            }
+            let end = child
+                .wait()
+                .map_or_else(|e| e.to_string(), |s| s.to_string());
+            let _ = tx.send(Event::Ended(end));
+            wake();
+        });
+        self.child = Some(Child {
+            stdin,
+            shown: false,
+            events,
+        });
+    }
+
+    fn panel_floating(&self) -> bool {
+        self.child.as_ref().is_some_and(|c| c.shown)
+    }
+
+    /// Writes a line to the panel process; `false` if it is gone.
+    fn tell_panel(&mut self, line: &str) -> bool {
+        self.child
+            .as_mut()
+            .and_then(|c| c.stdin.as_mut())
+            .is_some_and(|i| writeln!(i, "{line}").and_then(|()| i.flush()).is_ok())
     }
 
     /// Opens the panel over whatever is on screen.
     fn open_child(&mut self) {
         buttons::note(&format!("front: {}", crate::screen::front_name()));
         self.remember_game(os::foreground());
-        let (Ok(exe), Some(wake)) = (std::env::current_exe(), self.wake.clone()) else {
-            return;
-        };
-        let spawned = Command::new(exe).arg(FLAG).stdin(Stdio::piped()).spawn();
-        let mut child = match spawned {
-            Ok(c) => c,
-            Err(e) => return buttons::note(&format!("panel: did not start: {e}")),
-        };
-        buttons::note("panel: started");
-        let stdin = child.stdin.take();
-        let (tx, ended) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let end = child
-                .wait()
-                .map_or_else(|e| e.to_string(), |s| s.to_string());
-            let _ = tx.send(end);
-            wake();
-        });
-        self.child = Some(Child {
-            _stdin: stdin,
-            ended,
-        });
+        self.start_panel_process();
+        if !self.tell_panel("show") {
+            // It died without our noticing: a new one.
+            self.child = None;
+            self.start_panel_process();
+            if !self.tell_panel("show") {
+                return;
+            }
+        }
+        if let Some(c) = self.child.as_mut() {
+            c.shown = true;
+        }
+        buttons::note("panel: shown");
     }
 
     fn close_child(&mut self) {
-        if self.child.take().is_some() {
-            buttons::note("panel: closed by button");
-            self.reload_settings();
+        if !self.panel_floating() {
+            return;
         }
+        self.tell_panel("hide");
+        if let Some(c) = self.child.as_mut() {
+            c.shown = false;
+        }
+        buttons::note("panel: closed by button");
+        self.reload_settings();
     }
 
     pub(super) fn child_wake(&self) -> Option<Instant> {
-        self.child.as_ref().map(|_| Instant::now() + ADOPT_EVERY)
+        self.panel_floating().then(|| Instant::now() + ADOPT_EVERY)
     }
 
-    /// A game in exclusive full screen minimizes when the panel opens over it, which leaves
-    /// the panel stranded over the launcher. The launcher's own panel takes its place.
+    /// A game in exclusive full screen may minimize when the panel shows over it, which
+    /// leaves the panel stranded over the launcher. The launcher's own panel takes its place.
     fn adopt_panel(&mut self) {
-        if self.child.is_none() {
-            return;
-        }
-        if !self.running_minimized() {
+        if !self.panel_floating() || !self.running_minimized() {
             return;
         }
         buttons::note("game minimized: panel moves to the launcher");
@@ -189,10 +325,20 @@ impl App {
         self.toggle_panel();
     }
 
-    fn reap_child(&mut self) {
-        if let Some(end) = self.child.as_ref().and_then(|c| c.ended.try_recv().ok()) {
-            buttons::note(&format!("panel: ended, {end}"));
-            self.child = None;
+    fn poll_child(&mut self) {
+        while let Some(event) = self.child.as_ref().and_then(|c| c.events.try_recv().ok()) {
+            match event {
+                Event::Closed => {
+                    if let Some(c) = self.child.as_mut() {
+                        c.shown = false;
+                    }
+                    buttons::note("panel: closed itself");
+                }
+                Event::Ended(end) => {
+                    buttons::note(&format!("panel: ended, {end}"));
+                    self.child = None;
+                }
+            }
             self.reload_settings();
         }
     }
@@ -204,15 +350,16 @@ impl App {
 
     /// Turns this process into the panel: nothing else is drawn, and it ends when closed.
     pub fn start_overlay(&mut self, sc: f32) {
-        end_with_the_launcher();
+        let commands = listen_to_launcher(self.wake.clone());
         self.overlay = Some(Overlay {
             sc,
             used: Instant::now(),
             raised: Instant::now(),
+            shown: false,
+            commands,
         });
         self.boot_done = true;
         self.settings.boot_animation = false;
-        self.open_panel();
     }
 
     /// Once the window is shown: keep it above everything, without the focus.
@@ -226,8 +373,7 @@ impl App {
 
     /// The panel process has nothing left to show.
     pub fn overlay_done(&self) -> bool {
-        (self.overlay.is_some() && self.panel.is_none())
-            || (self.popup_only.is_some() && self.volume_popup.is_none())
+        self.popup_only.is_some() && self.volume_popup.is_none()
     }
 
     /// A button, stick or touch reached us.
@@ -240,6 +386,7 @@ impl App {
     pub(super) fn overlay_wake(&self) -> Option<Instant> {
         self.overlay
             .as_ref()
+            .filter(|o| o.shown)
             .map(|o| (o.used + IDLE).min(o.raised + RAISE))
     }
 
@@ -407,5 +554,12 @@ mod tests {
     #[test]
     fn overlay_sits_at_the_right() {
         assert_eq!(place(1920, 1080, 1.0, 640.0), (1256, 24, 640, 1032));
+    }
+
+    #[test]
+    fn panel_commands() {
+        assert_eq!(command("show\r"), Some(true));
+        assert_eq!(command("hide"), Some(false));
+        assert_eq!(command("closed"), None);
     }
 }

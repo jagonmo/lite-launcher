@@ -171,6 +171,17 @@ fn handle(
     pads: &mut Pads,
     mouse: &MouseUtil,
 ) -> bool {
+    // The hidden panel takes no input; it only keeps track of the controllers.
+    if app.asleep()
+        && !matches!(
+            e,
+            Event::Quit { .. }
+                | Event::ControllerDeviceAdded { .. }
+                | Event::ControllerDeviceRemoved { .. }
+        )
+    {
+        return true;
+    }
     // Counted even while unfocused, for the log: it shows whether the controller arrives.
     if matches!(e, Event::ControllerButtonDown { .. }) {
         app.pad_presses += 1;
@@ -389,6 +400,16 @@ fn run(app: &mut App, pump: &mut EventPump, gcs: &GameControllerSubsystem, mouse
         app.poll_background();
         if app.overlay_done() || app.quit {
             return;
+        }
+        if app.asleep() {
+            app.doze(Duration::from_millis(100));
+            let queued: Vec<Event> = pump.poll_iter().collect();
+            for e in queued {
+                if !handle(app, &mut inp, e, gcs, &mut pads, mouse) {
+                    return;
+                }
+            }
+            continue;
         }
         if (app.focused || app.booting()) && (app.dirty || app.animating) {
             if trace {
@@ -693,10 +714,6 @@ fn main() {
     if let Some((.., sc)) = rect {
         app.set_stores(Vec::new(), Some(wake));
         app.start_overlay(sc);
-        app.render();
-        app.canvas.window_mut().show();
-        app.float_overlay();
-        app.dirty = true;
         run(&mut app, &mut pump, &gcs, &sdl.mouse());
         return;
     }
