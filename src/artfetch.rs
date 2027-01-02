@@ -1,5 +1,5 @@
-//! Art for games that have none: looked up by name in the Steam store (no account or API key)
-//! and saved in the `art` folder next to `games.json`. Downloads use the system's `curl`.
+//! Art for games that have none: looked up by name in the Steam store (no account or API key),
+//! or in what the Epic launcher knows of its games, and saved in the `art` folder next to `games.json`. Downloads use the system's `curl`.
 
 use crate::library::{Art, Game};
 use serde_json::Value;
@@ -8,8 +8,9 @@ use std::process::Command;
 
 const CDN: &str = "https://cdn.cloudflare.steamstatic.com/steam/apps";
 
-/// Left in a game's folder with the name that had no match.
-const NOT_FOUND: &str = "notfound.txt";
+/// Left in a game's folder with the name that had no match. Renamed when the search improves
+/// (it was `notfound.txt`), so that games it failed for are searched again.
+const NOT_FOUND: &str = "no-match.txt";
 
 /// Folder of one game's downloaded art (its id made safe for a file name).
 fn game_dir(root: &Path, id: &str) -> PathBuf {
@@ -70,6 +71,101 @@ fn match_appid(json: &str, name: &str) -> Option<u64> {
         let same = normalize(i.get("name")?.as_str()?) == wanted;
         same.then(|| i.get("id")?.as_u64()).flatten()
     })
+}
+
+/// Like `match_appid`, for names taken from an Epic install folder: they may end in five random
+/// characters, be cut short, or both. Only if a single game fits.
+fn match_folder(json: &str, name: &str) -> Option<u64> {
+    /// Five random characters that Epic adds.
+    const TAIL: usize = 5;
+    /// A cut name must still say this much.
+    const ENOUGH: usize = 12;
+    let v: Value = serde_json::from_str(json).ok()?;
+    let whole: Vec<char> = normalize(name).chars().collect();
+    let stem = &whole[..whole.len().saturating_sub(TAIL)];
+    let fits = |title: &str| {
+        let title: Vec<char> = normalize(title).chars().collect();
+        let cut = |n: &[char]| n.len() >= ENOUGH && title.starts_with(n);
+        (title.len() > TAIL && title == stem) || cut(&whole) || cut(stem)
+    };
+    let mut found = v
+        .get("items")?
+        .as_array()?
+        .iter()
+        .filter(|i| i.get("name").and_then(Value::as_str).is_some_and(fits))
+        .filter_map(|i| i.get("id")?.as_u64());
+    let first = found.next()?;
+    found.all(|id| id == first).then_some(first)
+}
+
+/// What to search for a name whose ending may be wrong: without its last word, without the
+/// last two… A few at most.
+fn shorter(name: &str) -> Vec<String> {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    (1..words.len())
+        .rev()
+        .take(4)
+        .map(|n| words[..n].join(" "))
+        .collect()
+}
+
+/// Cover and background addresses that the Epic launcher keeps for an app, from its decoded
+/// catalog.
+fn epic_images(catalog: &[u8], app: &str) -> (Option<String>, Option<String>) {
+    let Ok(Value::Array(items)) = serde_json::from_slice(catalog) else {
+        return (None, None);
+    };
+    let is_it = |i: &&Value| {
+        let releases = i.get("releaseInfo").and_then(Value::as_array);
+        releases.is_some_and(|r| {
+            r.iter()
+                .any(|r| r.get("appId").and_then(Value::as_str) == Some(app))
+        })
+    };
+    let images = items
+        .iter()
+        .find(is_it)
+        .and_then(|i| i.get("keyImages")?.as_array());
+    let of = |kind: &str| {
+        images?
+            .iter()
+            .find(|k| k.get("type").and_then(Value::as_str) == Some(kind))
+            .and_then(|k| k.get("url")?.as_str())
+            .filter(|u| u.starts_with("https://"))
+            .map(str::to_string)
+    };
+    (of("DieselGameBoxTall"), of("DieselGameBox"))
+}
+
+/// Standard Base64; `None` if it is not.
+fn base64(text: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut bits, mut count) = (0u32, 0);
+    for &c in text {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\r' | b'\n' => continue,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(value);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// The Epic launcher's catalog, where it keeps one.
+fn epic_catalog() -> Option<Vec<u8>> {
+    let data = PathBuf::from(std::env::var_os("ProgramData")?);
+    let file = data.join(r"Epic\EpicGamesLauncher\Data\Catalog\catcache.bin");
+    base64(&std::fs::read(file).ok()?)
 }
 
 /// A Steam game already says which app it is; no need to search by name.
@@ -148,38 +244,54 @@ pub fn choose(id: &str, image: &Path, root: &Path) -> Option<PathBuf> {
 /// Searches and downloads the art of a game. Returns true if something was saved. Without
 /// internet nothing is recorded, so it is tried again the next time.
 pub fn fetch(id: &str, name: &str, root: &Path) -> bool {
-    let found = match steam_id(id) {
-        Some(app) => Some(app),
-        None => {
-            let Some(json) = search(name) else {
-                return false;
-            };
-            match_appid(&json, name)
+    let epic = id.strip_prefix("epic:");
+    let mut found = steam_id(id);
+    if found.is_none() {
+        let Some(json) = search(name) else {
+            return false;
+        };
+        found = match_appid(&json, name);
+        if found.is_none() && epic.is_some() {
+            found = match_folder(&json, name).or_else(|| {
+                shorter(name)
+                    .iter()
+                    .filter_map(|t| search(t))
+                    .find_map(|j| match_appid(&j, name).or_else(|| match_folder(&j, name)))
+            });
         }
-    };
+    }
+    let images = epic.and_then(|app| Some(epic_images(&epic_catalog()?, app)));
+    let (epic_cover, epic_hero) = images.unwrap_or_default();
     let dir = game_dir(root, id);
     if std::fs::create_dir_all(&dir).is_err() {
         return false;
     }
-    let Some(app) = found else {
+    if found.is_none() && epic_cover.is_none() && epic_hero.is_none() {
         let _ = std::fs::write(dir.join(NOT_FOUND), name);
+        crate::buttons::note(&format!("art: nothing for {name}"));
         return false; // searched, no such game: do not ask again for this name
-    };
-    let mut saved = download(
-        &format!("{CDN}/{app}/library_600x900_2x.jpg"),
-        &dir.join("cover.jpg"),
-    );
-    saved |= download(
-        &format!("{CDN}/{app}/library_hero.jpg"),
-        &dir.join("hero.jpg"),
-    ) || download(&format!("{CDN}/{app}/header.jpg"), &dir.join("hero.jpg"));
-    if !dir.join("hero.jpg").is_file() {
-        let url = format!("https://store.steampowered.com/api/appdetails?appids={app}");
-        saved |= curl(&url)
-            .and_then(|b| header_url(&String::from_utf8_lossy(&b), app))
-            .is_some_and(|u| download(&u, &dir.join("hero.jpg")));
     }
-    saved |= download(&format!("{CDN}/{app}/logo.png"), &dir.join("logo.png"));
+    let (cover, hero) = (dir.join("cover.jpg"), dir.join("hero.jpg"));
+    let mut saved = false;
+    if let Some(app) = found {
+        // Older games only have the small cover.
+        saved |= ["library_600x900_2x.jpg", "library_600x900.jpg"]
+            .iter()
+            .any(|f| download(&format!("{CDN}/{app}/{f}"), &cover));
+        saved |= ["library_hero.jpg", "header.jpg"]
+            .iter()
+            .any(|f| download(&format!("{CDN}/{app}/{f}"), &hero));
+        if !hero.is_file() {
+            let url = format!("https://store.steampowered.com/api/appdetails?appids={app}");
+            saved |= curl(&url)
+                .and_then(|b| header_url(&String::from_utf8_lossy(&b), app))
+                .is_some_and(|u| download(&u, &hero));
+        }
+        saved |= download(&format!("{CDN}/{app}/logo.png"), &dir.join("logo.png"));
+    }
+    for (url, to) in [(epic_cover, &cover), (epic_hero, &hero)] {
+        saved |= !to.is_file() && url.is_some_and(|u| download(&u, to));
+    }
     if !saved {
         let _ = std::fs::remove_dir(&dir); // the downloads failed: try again next time
     }
@@ -196,6 +308,42 @@ mod tests {
         assert_eq!(match_appid(json, "Hades"), Some(2));
         assert_eq!(match_appid(json, "Had"), None);
         assert_eq!(match_appid("nope", "Hades"), None);
+    }
+
+    #[test]
+    fn matches_names_from_epic_folders() {
+        let json = r#"{"items":[{"id":1,"name":"Castlevania Anniversary Collection"},
+            {"id":2,"name":"Castlevania Advance Collection"},{"id":3,"name":"Hades"}]}"#;
+        for name in [
+            "Castlevania Anniver",
+            "Castlevania Annivx Kbc D",
+            "Castlevania Anniversary Collectionx Kbc D",
+        ] {
+            assert_eq!(match_folder(json, name), Some(1), "{name}");
+        }
+        assert_eq!(match_folder(json, "Castlevania A"), None); // two fit
+        assert_eq!(match_folder(json, "Castlevania"), None); // says too little
+        assert_eq!(match_folder(json, "Hades II"), None);
+        assert_eq!(shorter("A B C"), ["A B", "A"]);
+    }
+
+    #[test]
+    fn images_from_the_epic_catalog() {
+        let json = br#"[{"releaseInfo":[{"appId":"x"}],"keyImages":[]},
+            {"releaseInfo":[{"appId":"app"}],"keyImages":[
+            {"type":"DieselGameBoxTall","url":"https://e/tall.jpg"},
+            {"type":"DieselGameBox","url":"http://e/wide.jpg"}]}]"#;
+        let (cover, hero) = epic_images(json, "app");
+        assert_eq!(cover.as_deref(), Some("https://e/tall.jpg"));
+        assert_eq!(hero, None); // not https
+        assert_eq!(epic_images(json, "other"), (None, None));
+    }
+
+    #[test]
+    fn decodes_base64() {
+        assert_eq!(base64(b"SGVsbG8=").as_deref(), Some(&b"Hello"[..]));
+        assert_eq!(base64(b"SGVs\r\nbG8h").as_deref(), Some(&b"Hello!"[..]));
+        assert_eq!(base64(b"no!"), None);
     }
 
     #[test]
