@@ -63,6 +63,7 @@ mod os {
     }
     pub fn hide_minimized() {}
     pub fn keep_steam_behind() {}
+    pub fn fill_screen(_: usize) {}
     pub fn tuck_away() -> Vec<String> {
         Vec::new()
     }
@@ -80,13 +81,14 @@ mod os {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         ArrangeIconicWindows, FindWindowExW, GetClassNameW, GetDesktopWindow, GetForegroundWindow,
-        GetShellWindow, GetSystemMetrics, GetWindowPlacement, GetWindowRect,
+        GetShellWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
         GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
-        SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindowAsync,
-        SystemParametersInfoW, ARW_HIDE, HWND_BOTTOM, MINIMIZEDMETRICS, SM_CXSCREEN, SM_CYSCREEN,
-        SPI_SETMINIMIZEDMETRICS, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT, WM_CLOSE,
-        WPF_ASYNCWINDOWPLACEMENT, WPF_SETMINPOSITION,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, ShowWindowAsync,
+        SystemParametersInfoW, ARW_HIDE, GWL_STYLE, HWND_BOTTOM, MINIMIZEDMETRICS, SM_CXSCREEN,
+        SM_CYSCREEN, SPI_SETMINIMIZEDMETRICS, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE,
+        WINDOWPLACEMENT, WM_CLOSE, WPF_ASYNCWINDOWPLACEMENT, WPF_SETMINPOSITION, WS_CAPTION,
+        WS_THICKFRAME,
     };
 
     pub fn is_ours(window: usize) -> bool {
@@ -168,6 +170,37 @@ mod os {
         // SAFETY: a null or stale window leaves `process` at zero.
         unsafe { GetWindowThreadProcessId(window as *mut c_void, &mut process) };
         program(process)
+    }
+
+    /// Takes the frame off another program's window and gives it the whole screen. On a
+    /// thread, as the program has to answer. One in exclusive full screen has no frame.
+    pub fn fill_screen(window: usize) {
+        std::thread::spawn(move || {
+            let window = window as *mut c_void;
+            // SAFETY: plain numbers and another program's handle; stale ones make them fail.
+            let (had_frame, done) = unsafe {
+                let style = GetWindowLongPtrW(window, GWL_STYLE);
+                let frame = (WS_CAPTION | WS_THICKFRAME) as isize;
+                if style & WS_CAPTION as isize != WS_CAPTION as isize {
+                    (false, false)
+                } else {
+                    SetWindowLongPtrW(window, GWL_STYLE, style & !frame);
+                    let done = SetWindowPos(
+                        window,
+                        null_mut(),
+                        0,
+                        0,
+                        GetSystemMetrics(SM_CXSCREEN),
+                        GetSystemMetrics(SM_CYSCREEN),
+                        SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                    );
+                    (true, done != 0)
+                }
+            };
+            if had_frame {
+                crate::buttons::note(&format!("game window: frame removed, filled {done}"));
+            }
+        });
     }
 
     /// For a while, keeps the windows of Steam behind everything, on a thread of its own: its
@@ -369,8 +402,8 @@ mod os {
 }
 
 pub use os::{
-    alive, close, front_game, front_name, hide_minimized, is_ours, keep_steam_behind, kill,
-    minimize, minimized, nothing_in_front, program_of, switch_to, tuck_away,
+    alive, close, fill_screen, front_game, front_name, hide_minimized, is_ours, keep_steam_behind,
+    kill, minimize, minimized, nothing_in_front, program_of, switch_to, tuck_away,
 };
 
 #[cfg(test)]

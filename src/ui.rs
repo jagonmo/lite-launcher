@@ -1654,7 +1654,12 @@ impl App {
             self.steam_launched = true;
         }
         if self.settings.borderless {
-            crate::borderless::apply(&g.id);
+            let size = self.settings.game_resolution.unwrap_or_else(|| {
+                let window = self.canvas.window();
+                let screen = window.subsystem().display_bounds(0);
+                screen.map_or_else(|_| window.size(), |r| r.size())
+            });
+            crate::borderless::apply(&g.id, size);
         }
         if library::launch(&g) {
             match self.games.iter().position(|x| x.id == g.id) {

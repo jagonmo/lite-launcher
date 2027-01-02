@@ -1,7 +1,8 @@
 //! Makes games open as a borderless window instead of exclusive full screen, where another
 //! window (the quick panel) cannot be drawn without minimizing them. Only engines that keep
-//! the choice where it can be changed: Unreal (`GameUserSettings.ini`) and Unity (the
-//! registry). The game's program is learned while it runs, whatever store it came from, and
+//! the choice where it can be changed: Unreal (`GameUserSettings.ini`), Unity (the registry)
+//! and Bethesda's (`My Games`; the older ones only know windows with a frame, which
+//! `screen::fill_screen` removes once the game is up). The game's program is learned while it runs, whatever store it came from, and
 //! its setting is changed before the next start. Only "exclusive" is changed.
 
 use std::path::{Path, PathBuf};
@@ -15,8 +16,67 @@ const UNREAL_KEYS: [&str; 3] = [
     "PreferredFullscreenMode",
 ];
 
+/// A Bethesda game: its program, Steam app, and folders and file of its settings in `My Games`.
+#[derive(Debug, PartialEq, Eq)]
+struct Bethesda {
+    exe: &'static str,
+    steam: &'static str,
+    folders: &'static [&'static str],
+    file: &'static str,
+}
+
+const BETHESDA: [Bethesda; 6] = [
+    Bethesda {
+        exe: "falloutnv.exe",
+        steam: "steam:22380",
+        folders: &["FalloutNV", "FalloutNV_Epic"],
+        file: "FalloutPrefs.ini",
+    },
+    Bethesda {
+        exe: "fallout3.exe",
+        steam: "steam:22370",
+        folders: &["Fallout3"],
+        file: "FalloutPrefs.ini",
+    },
+    Bethesda {
+        exe: "oblivion.exe",
+        steam: "steam:22330",
+        folders: &["Oblivion"],
+        file: "Oblivion.ini",
+    },
+    Bethesda {
+        exe: "tesv.exe",
+        steam: "steam:72850",
+        folders: &["Skyrim"],
+        file: "SkyrimPrefs.ini",
+    },
+    Bethesda {
+        exe: "skyrimse.exe",
+        steam: "steam:489830",
+        folders: &["Skyrim Special Edition"],
+        file: "SkyrimPrefs.ini",
+    },
+    Bethesda {
+        exe: "fallout4.exe",
+        steam: "steam:377160",
+        folders: &["Fallout4"],
+        file: "Fallout4Prefs.ini",
+    },
+];
+
+fn bethesda(exe: &str) -> Option<&'static Bethesda> {
+    let name = split(exe).map_or(exe, |(_, n)| n);
+    BETHESDA.iter().find(|b| b.exe.eq_ignore_ascii_case(name))
+}
+
+/// Whether the game at `exe` opens in a window with a frame that has to be removed.
+pub fn needs_frame_removed(exe: &str) -> bool {
+    bethesda(exe).is_some()
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Engine {
+    Bethesda(&'static Bethesda),
     /// The project's folder, which holds `Binaries`.
     Unreal(PathBuf),
     /// The `<program>_Data` folder.
@@ -39,6 +99,9 @@ fn unreal_project(exe: &str) -> Option<&str> {
 }
 
 fn engine(exe: &str) -> Option<Engine> {
+    if let Some(game) = bethesda(exe) {
+        return Some(Engine::Bethesda(game));
+    }
     if let Some(project) = unreal_project(exe) {
         return Some(Engine::Unreal(PathBuf::from(project)));
     }
@@ -71,6 +134,32 @@ fn borderless_ini(text: &str) -> Option<String> {
     changed.then_some(out)
 }
 
+/// Bethesda's settings as a window of `size`; `None` if there is nothing to change.
+fn bethesda_ini(text: &str, size: (u32, u32)) -> Option<String> {
+    let mut display = false;
+    let out: String = text
+        .split_inclusive('\n')
+        .map(|line| {
+            let body = line.trim_end_matches(['\r', '\n']);
+            if body.trim_start().starts_with('[') {
+                display = body.trim().eq_ignore_ascii_case("[display]");
+            }
+            let Some((key, _)) = body.split_once('=').filter(|_| display) else {
+                return line.to_string();
+            };
+            let value = match key.trim().to_ascii_lowercase().as_str() {
+                "bfull screen" => 0,
+                "bborderless" => 1,
+                "isize w" => size.0,
+                "isize h" => size.1,
+                _ => return line.to_string(),
+            };
+            format!("{key}={value}{}", &line[body.len()..])
+        })
+        .collect();
+    (out != text).then_some(out)
+}
+
 /// Text of an ini file and whether it is UTF-16 (little endian, with a byte order mark).
 fn decode(bytes: &[u8]) -> Option<(String, bool)> {
     match bytes.strip_prefix(&[0xFF, 0xFE]) {
@@ -97,12 +186,12 @@ fn encode(text: &str, utf16: bool) -> Vec<u8> {
 }
 
 /// Rewrites one settings file, keeping a copy of how it was the first time.
-fn fix_ini(file: &Path) -> std::io::Result<bool> {
+fn fix_ini(file: &Path, edit: impl Fn(&str) -> Option<String>) -> std::io::Result<bool> {
     let bytes = std::fs::read(file)?;
     let Some((text, utf16)) = decode(&bytes) else {
         return Ok(false);
     };
-    let Some(new) = borderless_ini(&text) else {
+    let Some(new) = edit(&text) else {
         return Ok(false);
     };
     let backup = file.with_extension("ini.litegame-backup");
@@ -131,6 +220,49 @@ fn unreal_files(project: &Path, local: Option<&Path>) -> Vec<PathBuf> {
         .filter(|f| f.is_file())
         .collect()
 }
+
+/// The user's Documents folder, which may have been moved (OneDrive does).
+#[cfg(windows)]
+fn documents() -> Option<PathBuf> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders")
+        .and_then(|k| k.get_value::<String, _>("Personal"))
+        .map(PathBuf::from)
+        .ok()
+        .or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Documents")))
+}
+
+#[cfg(not(windows))]
+fn documents() -> Option<PathBuf> {
+    None
+}
+
+fn bethesda_files(game: &Bethesda, documents: &Path) -> Vec<PathBuf> {
+    game.folders
+        .iter()
+        .map(|f| documents.join("My Games").join(f).join(game.file))
+        .filter(|f| f.is_file())
+        .collect()
+}
+
+/// These games do not know about display scaling: at 150 % Windows would draw their window
+/// small and enlarge it. Sets the compatibility option "application" for it, unless the
+/// program already has options of its own.
+#[cfg(windows)]
+fn ignore_scaling(exe: &str) {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let layers = RegKey::predef(HKEY_CURRENT_USER)
+        .create_subkey(r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers");
+    if let Ok((key, _)) = layers {
+        if key.get_value::<String, _>(exe).is_err() {
+            let _ = key.set_value(exe, &"~ HIGHDPIAWARE");
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn ignore_scaling(_: &str) {}
 
 /// Company and product of a Unity game, from its `app.info`.
 fn app_info(text: &str) -> Option<(&str, &str)> {
@@ -205,18 +337,35 @@ pub fn learn(id: &str, exe: &str) {
 }
 
 /// Before a game starts: switches it from exclusive full screen to borderless, if its
-/// program is already known.
-pub fn apply(id: &str) {
+/// program is already known. `size` is the resolution it will run at.
+pub fn apply(id: &str, size: (u32, u32)) {
     let all = parse(&std::fs::read_to_string(list_file()).unwrap_or_default());
-    let Some(engine) = all.get(id).and_then(Value::as_str).and_then(engine) else {
+    let exe = all.get(id).and_then(Value::as_str);
+    // Steam's are known without having seen them run.
+    let by_id = || BETHESDA.iter().find(|b| b.steam == id);
+    let known = exe.and_then(engine);
+    let Some(engine) = known.or_else(|| by_id().map(Engine::Bethesda)) else {
         return;
     };
     let results = match engine {
+        Engine::Bethesda(game) => {
+            if let Some(exe) = exe {
+                ignore_scaling(exe);
+            }
+            let files = documents().map_or(Vec::new(), |d| bethesda_files(game, &d));
+            if files.is_empty() {
+                crate::buttons::note(&format!("borderless: no {}", game.file));
+            }
+            files
+                .iter()
+                .map(|f| fix_ini(f, |t| bethesda_ini(t, size)))
+                .collect()
+        }
         Engine::Unreal(project) => {
             let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
             unreal_files(&project, local.as_deref())
                 .iter()
-                .map(|f| fix_ini(f))
+                .map(|f| fix_ini(f, borderless_ini))
                 .collect()
         }
         Engine::Unity(data) => vec![fix_unity(&data)],
@@ -257,6 +406,19 @@ mod tests {
     }
 
     #[test]
+    fn bethesda_games() {
+        let nv = bethesda(r"D:\Steam\steamapps\common\Fallout New Vegas\FalloutNV.exe");
+        assert_eq!(nv.map(|b| b.steam), Some("steam:22380"));
+        assert!(!needs_frame_removed(r"D:\x\FalloutNVLauncher.exe"));
+        let ini = "[Display]\r\niSize H=800\r\nbFull Screen=1\r\niSize W=1280\r\n\
+                   [Other]\r\niSize W=5\r\n";
+        let new = "[Display]\r\niSize H=1080\r\nbFull Screen=0\r\niSize W=1920\r\n\
+                   [Other]\r\niSize W=5\r\n";
+        assert_eq!(bethesda_ini(ini, (1920, 1080)).as_deref(), Some(new));
+        assert_eq!(bethesda_ini(new, (1920, 1080)), None);
+    }
+
+    #[test]
     fn utf16_settings_stay_utf16() {
         let bytes = encode("FullscreenMode=0\r\n", true);
         assert_eq!(decode(&bytes), Some(("FullscreenMode=0\r\n".into(), true)));
@@ -278,8 +440,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("GameUserSettings.ini");
         std::fs::write(&file, "FullscreenMode=0\n").unwrap();
-        assert!(fix_ini(&file).unwrap());
-        assert!(!fix_ini(&file).unwrap());
+        assert!(fix_ini(&file, borderless_ini).unwrap());
+        assert!(!fix_ini(&file, borderless_ini).unwrap());
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             "FullscreenMode=1\n"
