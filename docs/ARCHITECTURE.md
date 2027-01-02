@@ -113,7 +113,7 @@ Manual entries can be removed from the game menu (`custom::remove`, matched by `
 
 ### Settings (`ui/settings_view.rs`)
 
-Fixed sections (Appearance, Wallpaper, Library, Language, About). Each section is a list of `Item`;
+Fixed sections (Appearance, Wallpaper, Library, System on Windows, Language, Developer, About). Each section is a list of `Item`;
 `adjust(item, ±1)` handles left/right and `activate(item)` handles A/Enter/click. Every change
 goes through `apply_settings()`, which saves `settings.json` immediately, switches the language
 (clearing the text cache) and redraws.

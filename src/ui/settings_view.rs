@@ -1,4 +1,5 @@
-//! Settings screen: Appearance, Wallpaper, Language and About.
+//! Settings screen: Appearance, Wallpaper, Library, System (Windows), Language, Developer and
+//! About.
 //! Every change applies immediately and is saved to `settings.json`.
 
 use super::*;
@@ -17,8 +18,30 @@ pub(super) const PRESETS: [Rgb; 8] = [
     (165, 110, 255), // purple
 ];
 
-const SECTIONS: usize = 5;
-const SEC_ABOUT: usize = 4;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Section {
+    Appearance,
+    Wallpaper,
+    Library,
+    /// What is done to Windows, Steam and the games; there is nothing to choose elsewhere.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    System,
+    Language,
+    Developer,
+    About,
+}
+
+const SECTIONS: &[Section] = &[
+    Section::Appearance,
+    Section::Wallpaper,
+    Section::Library,
+    #[cfg(windows)]
+    Section::System,
+    Section::Language,
+    Section::Developer,
+    Section::About,
+];
+
 const PANEL_BG: Rgb = (18, 20, 28);
 const ROW_BG: Rgb = (30, 36, 52);
 const OFF: Rgb = (60, 64, 78);
@@ -45,35 +68,31 @@ pub(super) enum Item {
 }
 
 pub(super) fn items(sec: usize) -> Vec<Item> {
-    match sec {
-        0 => {
-            let mut v = vec![
-                Item::Accent,
-                Item::Hue,
-                Item::BootAnim,
-                Item::BootSound,
-                Item::NavSounds,
-                Item::Clock,
-                Item::Stores,
-                Item::DevMode,
-            ];
-            // Closing Steam after playing only exists on Windows (on SteamOS Steam is the session).
-            if cfg!(windows) {
-                v.push(Item::CloseSteam);
-                v.push(Item::ConsoleStart);
-                v.push(Item::AutoClean);
-                v.push(Item::Borderless);
-            }
-            v
-        }
-        1 => vec![Item::WallPick, Item::WallSync, Item::WallFolder],
-        2 => vec![Item::AddGame],
-        3 => vec![
+    match SECTIONS[sec] {
+        Section::Appearance => vec![
+            Item::Accent,
+            Item::Hue,
+            Item::BootAnim,
+            Item::BootSound,
+            Item::NavSounds,
+            Item::Clock,
+            Item::Stores,
+        ],
+        Section::Wallpaper => vec![Item::WallPick, Item::WallSync, Item::WallFolder],
+        Section::Library => vec![Item::AddGame],
+        Section::System => vec![
+            Item::ConsoleStart,
+            Item::AutoClean,
+            Item::CloseSteam,
+            Item::Borderless,
+        ],
+        Section::Language => vec![
             Item::Lang(LangPref::Auto),
             Item::Lang(LangPref::Es),
             Item::Lang(LangPref::En),
         ],
-        _ => vec![],
+        Section::Developer => vec![Item::DevMode],
+        Section::About => vec![],
     }
 }
 
@@ -108,12 +127,14 @@ fn from_hue(h: f32) -> Rgb {
 
 impl App {
     fn section_name(&self, k: usize) -> &'static str {
-        match k {
-            0 => self.s.appearance,
-            1 => self.s.wallpaper,
-            2 => self.s.library,
-            3 => self.s.language,
-            _ => self.s.about,
+        match SECTIONS[k] {
+            Section::Appearance => self.s.appearance,
+            Section::Wallpaper => self.s.wallpaper,
+            Section::Library => self.s.library,
+            Section::System => self.s.sec_system,
+            Section::Language => self.s.language,
+            Section::Developer => self.s.sec_developer,
+            Section::About => self.s.about,
         }
     }
 
@@ -242,7 +263,7 @@ impl App {
         let list = items(self.set_sec);
         match (self.set_item, d) {
             (None, Dir::Up) if self.set_sec > 0 => self.set_sec -= 1,
-            (None, Dir::Down) if self.set_sec + 1 < SECTIONS => self.set_sec += 1,
+            (None, Dir::Down) if self.set_sec + 1 < SECTIONS.len() => self.set_sec += 1,
             (None, Dir::Right) if !list.is_empty() => self.set_item = Some(0),
             (Some(i), Dir::Up) if i > 0 => self.set_item = Some(i - 1),
             (Some(i), Dir::Down) if i + 1 < list.len() => self.set_item = Some(i + 1),
@@ -351,7 +372,7 @@ impl App {
         );
 
         // Sections.
-        for k in 0..SECTIONS {
+        for k in 0..SECTIONS.len() {
             let (x, y, w, h) = (
                 24.0 * sc,
                 140.0 * sc + k as f32 * 78.0 * sc,
@@ -409,7 +430,7 @@ impl App {
         let top = 140.0 * sc;
         let mut y = top;
 
-        if self.set_sec == SEC_ABOUT {
+        if SECTIONS[self.set_sec] == Section::About {
             self.draw_about(x0, y, row_w, sc, p);
             return;
         }
@@ -862,11 +883,12 @@ mod tests {
 
     #[test]
     fn sections() {
-        assert_eq!(items(0).len(), if cfg!(windows) { 12 } else { 8 });
-        assert_eq!(items(1).len(), 3);
-        assert_eq!(items(2).len(), 1);
-        assert_eq!(items(3).len(), 3);
-        assert!(items(SEC_ABOUT).is_empty());
+        // Every section but the last, About, has something to choose.
+        let (about, rest) = SECTIONS.split_last().unwrap();
+        assert_eq!(*about, Section::About);
+        assert!((0..rest.len()).all(|k| !items(k).is_empty()));
+        assert!(items(rest.len()).is_empty());
+        assert_eq!(SECTIONS.contains(&Section::System), cfg!(windows));
     }
 
     #[test]

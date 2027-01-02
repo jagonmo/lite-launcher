@@ -111,7 +111,7 @@ apply while a game runs and the screen goes back to normal in the launcher, so i
 game still open: its large card says it is running and offers **Resume**. **X** on that card has
 **Close game**, which asks the game to close (unsaved progress may be lost); if it stays
 open, the same item becomes **Force close**. In exclusive full screen a game minimizes when
-the quick panel shows over it, so **Borderless games** (Settings → Appearance, Windows, on
+the quick panel shows over it, so **Borderless games** (Settings → System, Windows, on
 by default) switches Unreal and Unity games to a borderless window before they start. It
 learns each game the first time it sees it running, so it takes effect from the next start.
 Unreal's `GameUserSettings.ini` is copied to `GameUserSettings.ini.litegame-backup` before the
@@ -124,7 +124,7 @@ closes. **Switch to desktop** brings Explorer back, leaves Windows' Xbox mode if
 does), puts a **LiteGame** shortcut on the desktop and closes LiteGame. The shortcut (or a restart)
 goes back to console mode, which closes Explorer and Game Bar; it does not turn Xbox mode on again,
 a restart does. If Windows refuses to leave Xbox mode, LiteGame stays open, minimized. With **Start in
-console mode** (Settings → Appearance, Windows, off by default) that happens on every full-screen
+console mode** (Settings → System, Windows, on by default) that happens on every full-screen
 start. If the desktop is gone and the launcher is closed, press Ctrl+Shift+Esc and run `explorer`.
 
 The panel floats over the right side and shows the time and battery at the top.
@@ -182,7 +182,7 @@ running while you play (most games require it).
 - **No internet:** if Steam is not running yet and its servers can't be reached, LiteGame adds
   `-offlinemode`, so Steam starts straight in offline mode instead of asking. Offline mode only
   works if this account has signed in on this machine before.
-- **Close Steam after playing** (Settings → Appearance, on by default): when you come back from a
+- **Close Steam after playing** (Settings → System, on by default): when you come back from a
   Steam game that LiteGame started Steam for, Steam is closed cleanly to free its memory. It
   is left open if Steam was already running, or if you opened it from the store icon.
 
@@ -211,12 +211,14 @@ Game Mode (see [Using it on SteamOS](#using-it-on-steamos-steam-deck-game-mode))
 From the gear ⚙ next to the clock, the Menu/Start button or Esc:
 
 - **Appearance:** accent color (8 colors or a custom hue bar), boot animation, startup chime, navigation sounds,
-  24 h / 12 h clock, store shortcuts on or off, developer mode and (Windows) closing Steam after
-  playing.
+  24 h / 12 h clock and store shortcuts on or off.
 - **Wallpaper:** a built-in wallpaper, one from the `wallpapers` folder, or the focused game's art
   (default), and whether the accent color comes from the wallpaper.
 - **Library:** add a game or app with the file browser.
+- **System** (Windows): console mode at start, closing programs games do not need, closing Steam
+  after playing and borderless games.
 - **Language:** automatic (system language), Spanish or English.
+- **Developer:** developer mode.
 - **About:** version and config folder.
 
 Changes apply immediately and are saved to `settings.json` (next to `games.json`), which you can
