@@ -370,6 +370,7 @@ impl App {
     /// The panel saves what is chosen in it; do not write over that with older values.
     fn reload_settings(&mut self) {
         self.settings = crate::settings::load();
+        self.s = i18n::strings(i18n::resolve(self.settings.language));
     }
 
     /// Turns this process into the panel: nothing else is drawn, and it ends when closed.
