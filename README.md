@@ -121,7 +121,12 @@ way); LiteGame takes the frame off their window and, unless the program already 
 compatibility options, sets the one to ignore display scaling. Any other game that minimizes
 when the panel opens is remembered in `game-windows.json`: the next time the panel leaves it the
 focus (so it may keep reading the controller) and, if it still minimizes or was in exclusive full
-screen, it gets Alt+Enter once you go back to it and on its next starts. Power chooses between sleep,
+screen, it gets Alt+Enter once you go back to it and on its next starts.
+
+Some games read the controller even without the focus. **Pause the game while the quick panel is
+open** (Settings → System, Windows, off by default) freezes the game started from LiteGame until
+the panel closes. Leave it off for online games: a frozen game can be disconnected, and an
+anti-cheat may object. Power chooses between sleep,
 restart and shut down. On Windows, LiteGame starts afresh (without the boot animation) once a game
 closes. **Switch to desktop** brings Explorer back, leaves Windows' Xbox mode if it is on (as Win+F11
 does), puts a **LiteGame** shortcut on the desktop and closes LiteGame. The shortcut (or a restart)
@@ -235,6 +240,7 @@ also edit by hand:
   "nav_sounds": true,
   "dev_mode": false,
   "borderless": true,
+  "pause_game": false,
   "clock_24h": true,
   "language": "auto",
   "show_stores": true,

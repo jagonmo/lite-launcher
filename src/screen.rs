@@ -45,6 +45,13 @@ mod os {
     pub fn kill(_: usize) -> bool {
         false
     }
+    pub fn process_of(_: usize) -> Option<u32> {
+        None
+    }
+    pub fn pause(_: u32) -> bool {
+        false
+    }
+    pub fn unpause(_: u32) {}
     pub fn minimize(_: usize) {}
     pub fn nothing_in_front() -> bool {
         false
@@ -77,7 +84,7 @@ mod os {
     use windows_sys::Win32::Foundation::{CloseHandle, RECT};
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, TerminateProcess,
-        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         ArrangeIconicWindows, FindWindowExW, GetClassNameW, GetDesktopWindow, GetForegroundWindow,
@@ -388,6 +395,46 @@ mod os {
         }
     }
 
+    #[link(name = "ntdll", kind = "raw-dylib")]
+    extern "system" {
+        fn NtSuspendProcess(process: *mut c_void) -> i32;
+        fn NtResumeProcess(process: *mut c_void) -> i32;
+    }
+
+    /// The process that owns another program's window.
+    pub fn process_of(window: usize) -> Option<u32> {
+        if !alive(window) || is_ours(window) {
+            return None;
+        }
+        let mut process = 0;
+        // SAFETY: a stale handle leaves `process` at zero.
+        unsafe { GetWindowThreadProcessId(window as *mut c_void, &mut process) };
+        (process != 0).then_some(process)
+    }
+
+    fn with_process(process: u32, act: unsafe extern "system" fn(*mut c_void) -> i32) -> bool {
+        // SAFETY: the handle is checked, and closed once.
+        unsafe {
+            let handle = OpenProcess(PROCESS_SUSPEND_RESUME, 0, process);
+            if handle.is_null() {
+                return false;
+            }
+            let done = act(handle) >= 0;
+            CloseHandle(handle);
+            done
+        }
+    }
+
+    /// Freezes a program until `unpause`. One that protects itself refuses.
+    pub fn pause(process: u32) -> bool {
+        with_process(process, NtSuspendProcess)
+    }
+
+    /// Does nothing to a program that is not paused.
+    pub fn unpause(process: u32) {
+        with_process(process, NtResumeProcess);
+    }
+
     /// Gives the screen to another program's window; we must be the one in front.
     pub fn switch_to(window: usize) {
         let window = window as *mut c_void;
@@ -403,7 +450,8 @@ mod os {
 
 pub use os::{
     alive, close, fill_screen, front_game, front_name, hide_minimized, is_ours, keep_steam_behind,
-    kill, minimize, minimized, nothing_in_front, program_of, switch_to, tuck_away,
+    kill, minimize, minimized, nothing_in_front, pause, process_of, program_of, switch_to,
+    tuck_away, unpause,
 };
 
 #[cfg(test)]

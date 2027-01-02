@@ -259,6 +259,16 @@ impl App {
         r.care == care::NONE
     }
 
+    /// The process to pause while the panel is open: only the game we started, and in front.
+    pub(super) fn game_to_pause(&self) -> Option<u32> {
+        let r = self.running.as_ref().filter(|_| self.settings.pause_game)?;
+        let front = super::overlay::os::foreground();
+        if front != r.window || screen::front_game() != Some(true) {
+            return None;
+        }
+        screen::process_of(front)
+    }
+
     /// The panel made the game minimize: more care is taken from now on.
     pub(super) fn game_minimized(&mut self) {
         let Some(r) = self.running.as_mut() else {
