@@ -80,11 +80,11 @@ The panel has three pages (General, Games, System): LB/RB or Page Up/Down change
 
 On ASUS handhelds (Windows, full screen) the Command Center button opens the panel, also over a
 running game, and the Armoury Crate button brings LiteGame to the front. Over another program the
-panel is a separate window (`LiteGame --overlay`) that stays on top without taking the focus or
-touching what is behind it; the same button closes it, and so do 15 seconds without input. The game
-may keep reading the controller meanwhile. A game in true exclusive full screen hides it, as no
-ordinary window can be drawn over one: the button then minimizes the game and opens the panel on
-the launcher, and the ROG button goes back to the game. Use borderless mode to keep the panel over it. Armoury Crate, if
+panel is a window of a second process (`LiteGame --overlay`) that starts with LiteGame and waits
+hidden; shown, it stays on top without taking the focus or touching what is behind it. The same
+button hides it, and so do 15 seconds without input. The game may keep reading the controller
+meanwhile. A game in true exclusive full screen may hide it or minimize; if it minimizes, the panel
+opens on the launcher instead and the ROG button goes back to the game. Armoury Crate, if
 installed, reacts to the same buttons. Button presses, what the panel window did and whether a game was seen
 are kept in `buttons.log` next to `games.json`. With **Developer mode** on, the panel has a Debug
 page that shows the latest lines and can clear them, so one photo is enough to report a problem.
